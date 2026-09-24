@@ -1,0 +1,29 @@
+[project]
+name = "governor-lang"
+version = "0.1.0"
+description = "Prototype IAM language with verified admin rules"
+readme = "README.md"
+authors = [
+    { name = "jirian", email = "me@jiriantonu.cz" }
+]
+requires-python = ">=3.11"
+dependencies = [
+    "lark>=1.3.1",
+    "z3-solver>=5.3.3.0",
+]
+
+[project.scripts]
+governor = "governor.cli:main"
+acclang = "governor.cli:main"   # old name, kept for existing notes and scripts
+
+[tool.uv.build-backend]
+module-name = "governor"
+
+[build-system]
+requires = ["uv_build>=0.12.19,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

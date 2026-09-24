@@ -1,0 +1,23 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Lean build output (Mathlib cache is ~7 GB)
+lean/.lake/
+
+# Third-party datasets: fetched by scripts/fetch_datasets.sh, not redistributed
+datasets/
+
+# Generated from the datasets by scripts/sap_sod.py and scripts/arbac_bench.py
+examples/sap/
+examples/arbac/
+
+# Solver scripts written next to inputs by governor-check
+*.smt2

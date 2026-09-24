@@ -1,0 +1,121 @@
+// governor surface syntax (prototype)
+
+start: decl*
+
+?decl: service | role | unit | invariant | admin | event | duty | exception | channel
+
+service: "service" NAME scoped? "{" "levels" ":" name_list "}"
+scoped: "scoped" "by" "unit"
+
+role: "role" NAME role_clause*
+?role_clause: "grants" perm_list   -> grants
+            | "inherits" name_list -> inherits
+            | "can" can_action can_opt* -> can
+
+// Admin rights declared on the role: what its members may change, who else
+// must approve, and when. Nobody involved may be the person changed.
+can_action: "appoint" NAME "to" NAME   -> can_appoint
+          | "remove" NAME "from" NAME  -> can_remove
+          | "grant" perm "to" NAME "as" NAME -> can_grant_as
+          | "grant" perm "to" NAME     -> can_grant
+          | "revoke" perm "from" NAME  -> can_revoke
+          | "add" perm "to" NAME       -> can_add
+          | "drop" perm "from" NAME    -> can_drop
+?can_opt: "approved" "by" approver ("," approver)* -> approved_by
+        | "outside" "reporting" "line"            -> outside_line
+        | "when" formula                          -> when
+?approver: NAME                 -> approver_role
+         | "manager" "of" NAME  -> approver_manager
+
+// Organizational units form a fixed tree known when the policy is written;
+// quantifying over units is expanded, so the logic stays decidable.
+unit: "unit" NAME ("within" NAME)?
+
+invariant: "invariant" NAME ":" formula
+
+// Sanctioned access that may break the waived invariants. Held separately
+// from normal access, always removable by an expiry event.
+exception: "exception" NAME "{" exc_item* "}"
+
+// A way access changes outside the governed rules (an application's own admin
+// console, direct database grants, ...): every grant through it is an event.
+channel: "channel" NAME "{" chan_item* "}"
+?chan_item: "grants" perm_list   -> chan_grants
+          | "assigns" name_list  -> chan_assigns
+?exc_item: "waives" name_list   -> waives
+         | "owned" "by" NAME    -> owned_by
+         | "covers" "duties"    -> covers_duties
+
+duty: "duty" NAME "{" duty_item* "}"
+?duty_item: "step" NAME "needs" perm -> step
+          | "step" NAME "needs" NAME -> step_role
+          | "distinct"               -> distinct
+          | "resilient" INT          -> resilient
+          | "per" "unit"             -> per_unit
+
+admin: "admin" "rule" NAME "(" param_list ")" "{" admin_stmt* "}"
+param_list: param ("," param)*
+?param: NAME          -> person_param
+      | "unit" NAME   -> unit_param
+
+// Something that happens to the organization and cannot be refused.
+event: "event" NAME "(" param_list ")" "{" admin_stmt* "}"
+?admin_stmt: "requires" formula   -> requires
+           | "effect" effect_list -> effects
+effect_list: effect ("," effect)*
+effect: NAME "gains" perm  -> gains
+      | NAME "loses" perm  -> loses
+      | NAME "joins" NAME  -> joins
+      | NAME "leaves" NAME -> leaves
+      | NAME "gains" perm "as" NAME  -> gains_as
+      | NAME "loses" "exception" NAME -> loses_exception
+      | NAME "gains" perm "at" NAME  -> gains_at
+      | NAME "loses" perm "at" NAME  -> loses_at
+      | NAME "joins" NAME "at" NAME  -> joins_at
+      | NAME "leaves" NAME "at" NAME -> leaves_at
+      | NAME "departs"     -> departs
+      | NAME "moves" "to" NAME -> moves
+      | NAME "reports" "to" NAME -> reports_to
+      | NAME "now" "grants" perm -> role_adds
+      | NAME "no" "longer" "grants" perm -> role_drops
+
+name_list: NAME ("," NAME)*
+perm_list: perm ("," perm)*
+perm: NAME "." NAME
+
+?formula: quant | or_f
+quant: "forall" name_list "." formula      -> forall
+     | "exists" name_list "." formula      -> exists
+     | "no" name_list "." formula          -> no
+     | "at" "least" INT NAME "." formula   -> atleast
+     | "at" "most" INT NAME "." formula    -> atmost
+     | "forall" "unit" NAME "." formula    -> forall_unit
+     | "exists" "unit" NAME "." formula    -> exists_unit
+
+?or_f: and_f ("or" and_f)*
+?and_f: not_f ("and" not_f)*
+?not_f: "not" not_f -> not_
+      | atom
+?atom: NAME "has" perm                       -> has
+     | NAME "has" perm "at" NAME             -> has_at
+     | NAME "in" NAME "at" NAME              -> in_at
+     | NAME "has" "all" "levels" "of" NAME   -> has_all
+     | NAME "has" "at" "least" INT "of" "{" perm_list "}" -> has_k
+     | NAME "works" "in" NAME                -> works_in
+     | NAME "shares" "unit" "with" NAME      -> same_unit
+     | NAME "manages" NAME                   -> manages
+     | NAME "is" "above" NAME                -> above
+     | NAME "in" NAME                        -> in_
+     | NAME "=" NAME                         -> eq
+     | NAME "!=" NAME                        -> neq
+     | "true"                                -> true
+     | "false"                               -> false
+     | "(" formula ")"
+
+NAME: /[A-Za-z_][A-Za-z0-9_]*/
+COMMENT: /\/\/[^\n]*/
+
+%import common.INT
+%import common.WS
+%ignore WS
+%ignore COMMENT
