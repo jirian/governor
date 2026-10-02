@@ -1,0 +1,9 @@
+{
+  "people": {
+    "dana":  { "roles": ["Owner"] },
+    "alice": { "roles": ["Clerk"] },
+    "amir":  { "roles": ["Clerk"] },
+    "bob":   { "roles": ["Approver"] },
+    "bea":   { "roles": ["Approver"] }
+  }
+}

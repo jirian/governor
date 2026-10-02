@@ -1,0 +1,35 @@
+// Role definitions change too. Editing a role changes the access of everyone
+// who holds it, or inherits it, at once; request-time SoD checks never see it.
+
+service Payments { levels: initiate, approve, release, report }
+
+role Clerk           grants Payments.initiate
+role Approver        grants Payments.approve
+role Treasurer       grants Payments.release
+role SeniorTreasurer inherits Treasurer
+role Auditor         grants Payments.report
+role RiskOfficer
+
+invariant FourEyes:     no p. p has Payments.initiate and p has Payments.approve
+invariant ReleaseApart: no p. p has Payments.release and (p has Payments.initiate or p has Payments.approve)
+
+duty PaymentRun {
+  step initiate needs Payments.initiate
+  step approve  needs Payments.approve
+  step release  needs Payments.release
+  distinct
+  resilient 1
+}
+
+role AppOwner
+  can appoint Clerk to p when not (p has Payments.approve or p has Payments.release)
+  can appoint Auditor to p              // harmless today: auditors only report
+
+role RoleOwner
+  // Auditors should approve small payments too, "if no auditor initiates".
+  can add Payments.approve to Auditor approved by RiskOfficer
+    when no p. p in Auditor and p has Payments.initiate
+  // A shortcut: treasury staff may also initiate.
+  can add Payments.initiate to Treasurer
+  // A clean-up: treasurers no longer release.
+  can drop Payments.release from Treasurer

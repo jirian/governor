@@ -1,0 +1,22 @@
+{
+  "people": {
+    "olga":   { "roles": ["AccessOwner"] },
+    "omar":   { "roles": ["AccessOwner"] },
+    "ana":    { "roles": ["APClerk"] },
+    "tim":    { "roles": ["TreasuryAnalyst"] },
+    "cara":   { "roles": ["AssistantController"] },
+    "carl":   { "roles": ["AssistantController"] },
+    "fiona":  { "roles": ["CFO"] },
+    "evan":   { "roles": ["Executive"] },
+    "eli":    { "roles": ["Executive"] },
+    "max":    { "roles": ["TreasuryManager"] },
+    "mia":    { "roles": ["TreasuryManager"] },
+    "sam":    { "roles": ["SeniorAccountant"] },
+    "sue":    { "roles": ["SeniorAccountant"] },
+    "vic":    { "roles": ["VendorAdmin"] },
+    "sid":    { "roles": ["SecAdmin"] },
+    "aud":    { "roles": ["Auditor"] },
+    "bea":    { "roles": ["Signatory", "BankingAdmin"] },
+    "ben":    { "roles": ["BankingAdmin"] }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "people": {
+    "root":  { "roles": ["Admins"] },
+    "alice": { "roles": ["FrontOffice"], "direct": ["Payments.initiate"] },
+    "bob":   { "roles": ["BackOffice"],  "direct": ["Payments.approve"] },
+    "carol": {}
+  }
+}

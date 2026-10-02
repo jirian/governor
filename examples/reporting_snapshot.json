@@ -1,0 +1,11 @@
+{
+  "people": {
+    "ceo":       {},
+    "head_ops":  { "manager": "ceo" },
+    "head_risk": { "manager": "ceo" },
+    "clara":     { "manager": "head_ops",  "roles": ["Clerk"] },
+    "colin":     { "manager": "head_ops",  "roles": ["Clerk"] },
+    "abe":       { "manager": "head_risk", "roles": ["Approver"] },
+    "amy":       { "manager": "head_risk", "roles": ["Approver"] }
+  }
+}

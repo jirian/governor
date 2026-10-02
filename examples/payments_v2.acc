@@ -1,0 +1,45 @@
+// payments.acc after a change: promote_manager fixed, revoke_release guarded, but
+// an application console that can grant approve rights directly was discovered.
+// A payments desk: four-eyes on payments, nobody controls the whole
+// service, and release capability must never drop below two people.
+
+service Payments { levels: initiate, approve, release }
+
+role PaymentClerk   grants Payments.initiate
+role PaymentManager grants Payments.approve  inherits PaymentClerk
+role Treasurer      grants Payments.release
+role PaymentsOwner  // administers access to Payments
+
+invariant FourEyes:    no p. p has Payments.initiate and p has Payments.approve
+invariant FullControl: no p. p has all levels of Payments
+invariant Coverage:    at least 2 p. p has Payments.release
+invariant OwnersDontOperate:
+  no p. p in PaymentsOwner and (p has Payments.initiate or p has Payments.approve)
+
+admin rule grant_initiate(actor, p) {
+  requires actor in PaymentsOwner
+  requires not p in PaymentsOwner
+  requires not p has Payments.approve
+  effect p gains Payments.initiate
+}
+
+admin rule grant_approve(actor, p) {
+  requires actor in PaymentsOwner
+  requires not p in PaymentsOwner
+  requires not p has Payments.initiate
+  effect p gains Payments.approve
+}
+
+admin rule promote_manager(actor, p) {
+  requires actor in PaymentsOwner and actor != p and not p in PaymentsOwner
+  requires not p has Payments.release
+  effect p joins PaymentManager
+}
+
+admin rule revoke_release(actor, p) {
+  requires actor in PaymentsOwner
+  requires at least 3 q. q has Payments.release
+  effect p loses Payments.release
+}
+
+channel PaymentsConsole { grants Payments.approve }

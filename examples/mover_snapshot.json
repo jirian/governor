@@ -1,0 +1,10 @@
+{
+  "people": {
+    "hugo":   { "unit": "FrontOffice",  "roles": ["DeskHead"] },
+    "jerome": { "unit": "MiddleOffice", "roles": ["ConfirmationClerk"] },
+    "mona":   { "unit": "MiddleOffice", "roles": ["ConfirmationClerk", "DeskHead"] },
+    "marc":   { "unit": "MiddleOffice", "roles": ["ConfirmationClerk"] },
+    "tara":   { "unit": "FrontOffice",  "roles": ["Trader"] },
+    "bill":   { "unit": "BackOffice",   "roles": ["SettlementClerk"] }
+  }
+}

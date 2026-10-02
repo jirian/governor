@@ -1,0 +1,42 @@
+// Line-manager provisioning: managers grant access to their own reports, and
+// nobody approves payments initiated anywhere below them in the hierarchy.
+// Reorganizations are decided outside IAM, so they are events.
+
+service Payments { levels: initiate, approve }
+
+role Clerk    grants Payments.initiate
+role Approver grants Payments.approve
+
+invariant FourEyes: no p. p has Payments.initiate and p has Payments.approve
+invariant NoApprovingOwnLine:
+  no m, p. m is above p and m has Payments.approve and p has Payments.initiate
+
+duty Run {
+  step initiate needs Payments.initiate
+  step approve  needs Payments.approve
+  distinct
+  resilient 1
+}
+
+admin rule appoint_clerk(actor, p) {
+  requires actor manages p
+  requires not p has Payments.approve
+  requires not (exists m. m is above p and m has Payments.approve)
+  effect p joins Clerk
+}
+admin rule appoint_approver(actor, p) {
+  requires actor manages p
+  requires not p has Payments.initiate
+  requires not (exists r. p is above r and r has Payments.initiate)
+  effect p joins Approver
+}
+// A manager may hand one of their reports to another manager.
+admin rule reassign(actor, p, m) {
+  requires actor manages p and m != p
+  requires not p is above m   // added after the checker found it could create a cycle
+  effect p reports to m
+}
+
+// HR systems refuse to make anyone report to someone below them.
+event reorg(p, m) { requires m != p and not p is above m  effect p reports to m }
+event leaver(p) { effect p departs }

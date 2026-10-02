@@ -1,0 +1,46 @@
+// Approval authority per branch (the SAP company-code pattern): people act *for*
+// a branch wherever they work, and a grant at the parent unit Bank covers every
+// branch. SoD only applies within one branch, so a Zurich clerk may approve for
+// Geneva.
+
+unit Bank
+unit Zurich within Bank
+unit Geneva within Bank
+
+service Payments scoped by unit { levels: initiate, approve }
+
+role Clerk    grants Payments.initiate
+role Approver grants Payments.approve
+role BranchHead   // administers one branch: assigned at a unit
+role HQAdmin
+
+invariant FourEyesPerBranch:
+  forall unit u. no p. p has Payments.initiate at u and p has Payments.approve at u
+
+duty BranchPayments {
+  step initiate needs Payments.initiate
+  step approve  needs Payments.approve
+  distinct
+  resilient 1
+  per unit
+}
+
+admin rule appoint_clerk(actor, p, unit u) {
+  requires actor in BranchHead at u
+  requires not p has Payments.approve at u
+  effect p joins Clerk at u
+}
+admin rule appoint_approver(actor, p, unit u) {
+  requires actor in BranchHead at u
+  requires not p has Payments.initiate at u
+  effect p joins Approver at u
+}
+// HQ appoints approvers for every branch at once. The guard only looks at
+// Bank-level grants, which misses branch-level clerks.
+admin rule appoint_regional_approver(actor, p) {
+  requires actor in HQAdmin
+  requires not p has Payments.initiate at Bank
+  effect p joins Approver at Bank
+}
+
+event leaver(p) { effect p departs }

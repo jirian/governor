@@ -1,0 +1,7 @@
+{
+  "people": {
+    "manager":   { "roles": ["DeskManager"] },
+    "trader":    { "roles": ["Trader"] },
+    "assistant": { "roles": ["TradingAssistant"] }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "people": {
+    "ada": { "roles": ["Admin"] }, "alf": { "roles": ["Admin"] }, "amy": { "roles": ["Admin"] },
+    "rio": { "roles": ["RiskOfficer"] }, "rua": { "roles": ["RiskOfficer"] }, "rex": { "roles": ["RiskOfficer"] },
+    "cal": { "roles": ["Clerk"] }, "cid": { "roles": ["Clerk"] },
+    "abi": { "roles": ["Approver"] }, "amo": { "roles": ["Approver"] },
+    "rob": { "roles": ["Releaser"], "exceptions": { "Emergency": ["Payments.approve"] } },
+    "ray": { "roles": ["Releaser"] }
+  }
+}

@@ -1,0 +1,49 @@
+// Sanctioned exceptions. Emergency access may break the SoD rules it waives,
+// but only through declared grant rules, never beyond what it waives, and it
+// can always be removed: every exception kind gets an expiry event, and the
+// checker proves expiry is safe. Duties count only normal access unless a kind
+// `covers duties`, so the bank never *needs* emergency access to operate.
+
+service Payments { levels: initiate, approve, release }
+
+role Clerk    grants Payments.initiate
+role Approver grants Payments.approve
+role Releaser grants Payments.release
+role RiskOfficer
+
+invariant FourEyes:       no p. p has Payments.initiate and p has Payments.approve
+invariant ReleaseApart:   no p. p has Payments.release and (p has Payments.initiate or p has Payments.approve)
+invariant NoTotalControl: no p. p has all levels of Payments
+
+duty PaymentRun {
+  step initiate needs Payments.initiate
+  step approve  needs Payments.approve
+  step release  needs Payments.release
+  distinct
+  resilient 1
+}
+
+exception Emergency {
+  waives FourEyes, ReleaseApart
+  owned by RiskOfficer
+}
+// Absence cover: counts towards staffing, waives nothing.
+exception Cover {
+  owned by RiskOfficer
+  covers duties
+}
+
+role Admin
+  // An incident fix: a releaser may temporarily also approve.
+  can grant Payments.approve to p as Emergency approved by RiskOfficer
+    when p has Payments.release
+  // A forgotten condition: emergency initiate rights for anyone.
+  can grant Payments.initiate to p as Emergency approved by RiskOfficer
+  // Cover for an absent releaser.
+  can grant Payments.release to p as Cover approved by RiskOfficer
+    when not (p has Payments.initiate or p has Payments.approve)
+  can appoint Clerk to p when not (p has Payments.approve or p has Payments.release)
+  can appoint Approver to p when not (p has Payments.initiate or p has Payments.release)
+  can appoint Releaser to p when not (p has Payments.initiate or p has Payments.approve)
+
+event leaver(p) { effect p departs }

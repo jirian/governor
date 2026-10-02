@@ -1,0 +1,38 @@
+// four_eyes_weak.acc plus the helper invariants that make FourEyes inductive.
+
+service Payments { levels: initiate, approve }
+
+role FrontOffice
+role BackOffice
+role Admins
+
+invariant FourEyes: no p. p has Payments.initiate and p has Payments.approve
+invariant Desks:      no p. p in FrontOffice and p in BackOffice
+invariant FrontNoApprove: no p. p in FrontOffice and p has Payments.approve
+invariant BackNoInitiate: no p. p in BackOffice and p has Payments.initiate
+
+admin rule hire_front(actor, p) {
+  requires actor in Admins and actor != p
+  requires not p in BackOffice
+  requires not p has Payments.approve
+  effect p joins FrontOffice
+}
+
+admin rule hire_back(actor, p) {
+  requires actor in Admins and actor != p
+  requires not p in FrontOffice
+  requires not p has Payments.initiate
+  effect p joins BackOffice
+}
+
+admin rule grant_initiate(actor, p) {
+  requires actor in Admins and actor != p
+  requires p in FrontOffice
+  effect p gains Payments.initiate
+}
+
+admin rule grant_approve(actor, p) {
+  requires actor in Admins and actor != p
+  requires p in BackOffice
+  effect p gains Payments.approve
+}

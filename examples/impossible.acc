@@ -1,0 +1,14 @@
+// A policy no organization can satisfy: the duty needs two approvers
+// (one may be absent), but another rule caps approvers at one.
+
+service Payments { levels: initiate, approve }
+
+invariant FourEyes:    no p. p has Payments.initiate and p has Payments.approve
+invariant OneApprover: at most 1 p. p has Payments.approve
+
+duty PaymentRun {
+  step initiate needs Payments.initiate
+  step approve  needs Payments.approve
+  distinct
+  resilient 1
+}

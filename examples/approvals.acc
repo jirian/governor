@@ -1,0 +1,41 @@
+// Admin rights declared on roles, with approval chains. Each `can` clause
+// becomes an admin rule whose participants are distinct and never the person
+// being changed, and a staffing duty: enough distinct people in the roles
+// involved, surviving one absence, so the change stays possible.
+
+service Payments { levels: initiate, approve, release }
+
+role Clerk     grants Payments.initiate
+role Approver  grants Payments.approve
+role Releaser  grants Payments.release
+
+// Application owners appoint clerks with the clerk's manager approving.
+role AppOwner
+  can appoint Clerk to p approved by manager of p
+    when not (p has Payments.approve or p has Payments.release)
+  // Approvers need a second owner and must sit outside the approver's line.
+  can appoint Approver to p approved by AppOwner outside reporting line
+    when not (p has Payments.initiate or p has Payments.release)
+  can remove Approver from p
+  // Release rights need sign-off from risk.
+  can appoint Releaser to p approved by RiskOfficer
+    when not (p has Payments.initiate or p has Payments.approve)
+
+role RiskOfficer
+  // A forgotten condition: risk can hand out initiate rights directly.
+  can grant Payments.initiate to p
+
+invariant FourEyes:      no p. p has Payments.initiate and p has Payments.approve
+invariant ReleaseApart:  no p. p has Payments.release and (p has Payments.initiate or p has Payments.approve)
+invariant OwnersDontOperate:
+  no p. p in AppOwner and (p has Payments.initiate or p has Payments.approve or p has Payments.release)
+
+duty PaymentRun {
+  step initiate needs Payments.initiate
+  step approve  needs Payments.approve
+  step release  needs Payments.release
+  distinct
+  resilient 1
+}
+
+event leaver(p) { effect p departs }

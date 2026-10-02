@@ -1,0 +1,31 @@
+// A stated rule that the role design never enforced. Inspired by what Société
+// Générale's own inspection report (Mission Green, 2008) documents: a provisions
+// function "reserved for trading assistants (but without any technological
+// protection preventing access by traders)", the departure of the trader's
+// manager as the trigger, and collusion with an assistant. The checker flags
+// the first on day one and the second as a single point of failure. Collusion
+// is outside what any entitlement model can prevent.
+
+service Trading { levels: trade }
+service Booking { levels: provision, cancel }   // back-office adjustments
+
+role Trader           grants Trading.trade, Booking.provision   // the system role bundles it
+role TradingAssistant grants Booking.provision, Booking.cancel
+role DeskManager
+
+// The stated rule: provisions are for trading assistants only.
+invariant ProvisionsForAssistantsOnly:
+  no p. p has Booking.provision and not p in TradingAssistant
+invariant TradersDontAdjust:
+  no p. p has Trading.trade and (p has Booking.provision or p has Booking.cancel)
+
+// Every desk needs a manager watching it; nobody declared a backup.
+duty DeskSupervision { step supervise needs DeskManager }
+
+admin rule appoint_trader(actor, p) {
+  requires actor in DeskManager and actor != p
+  requires not p in TradingAssistant
+  effect p joins Trader
+}
+
+event leaver(p) { effect p departs }

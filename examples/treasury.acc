@@ -1,0 +1,145 @@
+// Case study: a bank treasury, encoded from public control requirements.
+// Each invariant cites the corpus item it encodes (see studies/expressiveness.md).
+
+service Payments { levels: initiate, approve_std, approve_high, release, reconcile }
+service Vendors  { levels: maintain }
+service Banking  { levels: sign, credentials }
+service Security { levels: admin, audit }
+
+role APClerk             grants Payments.initiate
+role TreasuryAnalyst     grants Payments.initiate
+role AssistantController grants Payments.approve_std          // approves up to the threshold
+role Executive           grants Payments.approve_high
+role CFO                 grants Payments.approve_std, Payments.approve_high
+role TreasuryManager     grants Payments.release
+role SeniorAccountant    grants Payments.reconcile
+role VendorAdmin         grants Vendors.maintain
+role Signatory           grants Banking.sign
+role BankingAdmin        grants Banking.credentials
+role SecAdmin            grants Security.admin
+role Auditor             grants Security.audit
+role AccessOwner         // may grant and revoke treasury access (DORA 21(1)(e)(i))
+role APSupervisor        grants Payments.initiate, Payments.approve_std   // O2: delivered role
+
+// --- segregation of duties ------------------------------------------------
+
+// T1, A1 (static approximation of "initiate and approve the same transaction")
+invariant InitiateApprove:
+  no p. p has Payments.initiate and (p has Payments.approve_std or p has Payments.approve_high)
+// T2
+invariant ApproveRelease:
+  no p. p has Payments.release and (p has Payments.approve_std or p has Payments.approve_high)
+// T3, T7
+invariant ReconcileSeparate:
+  no p. p has Payments.reconcile and (p has Payments.initiate or p has Payments.release
+                                      or p has Payments.approve_std or p has Payments.approve_high)
+// T4, S1, O1
+invariant VendorPayment:
+  no p. p has Vendors.maintain and (p has Payments.initiate or p has Payments.release)
+// T5: signature authority together with *sole* access to banking credentials
+invariant SoleCredentials:
+  no p. p has Banking.sign and p has Banking.credentials and (at most 1 q. q has Banking.credentials)
+// T6: nobody performs more than two of the four critical functions
+invariant AtMostTwoOfFour:
+  no p. (p has Payments.initiate and p has Payments.release and p has Payments.reconcile)
+     or (p has Payments.initiate and p has Payments.approve_std and p has Payments.release)
+     or (p has Payments.initiate and p has Payments.approve_std and p has Payments.reconcile)
+     or (p has Payments.approve_std and p has Payments.release and p has Payments.reconcile)
+// N1: security administrators do not also manage audit functions
+invariant AdminVsAudit: no p. p has Security.admin and p has Security.audit
+// A2: no one person controls an entire system
+invariant NoTotalControl: no p. p has all levels of Payments
+// D4: those who grant access do not operate payments
+invariant OwnersDontOperate:
+  no p. p in AccessOwner and (p has Payments.initiate or p has Payments.approve_std
+                              or p has Payments.approve_high or p has Payments.release)
+
+// --- duties ---------------------------------------------------------------
+
+// T8, T10: standard payments, maker-checker, survive one absence
+duty StandardPayment {
+  step initiate needs Payments.initiate
+  step approve  needs Payments.approve_std
+  step release  needs Payments.release
+  distinct
+  resilient 1
+}
+// T9: over the threshold, two distinct high approvers and a separate releaser
+duty HighValuePayment {
+  step approve1 needs Payments.approve_high
+  step approve2 needs Payments.approve_high
+  step release  needs Payments.release
+  distinct
+  resilient 1
+}
+duty Reconciliation { step reconcile needs Payments.reconcile  resilient 1 }
+// D4: granting access must not depend on one person
+duty AccessAdministration { step grant needs AccessOwner  resilient 1 }
+// Nobody declared a backup for these two:
+duty VendorMaintenance { step maintain needs Vendors.maintain }
+duty SecurityAdministration { step admin needs Security.admin }
+
+// --- admin rules (who may grant what) --------------------------------------
+
+admin rule appoint_clerk(actor, p) {
+  requires actor in AccessOwner and actor != p and not p in AccessOwner
+  requires not (p has Payments.approve_std or p has Payments.approve_high
+                or p has Payments.release or p has Payments.reconcile or p has Vendors.maintain)
+  effect p joins APClerk
+}
+admin rule appoint_controller(actor, p) {
+  requires actor in AccessOwner and actor != p and not p in AccessOwner
+  requires not (p has Payments.initiate or p has Payments.release or p has Payments.reconcile)
+  effect p joins AssistantController
+}
+admin rule appoint_executive(actor, p) {
+  requires actor in AccessOwner and actor != p and not p in AccessOwner
+  requires not (p has Payments.initiate or p has Payments.release or p has Payments.reconcile)
+  effect p joins Executive
+}
+admin rule appoint_treasury_manager(actor, p) {
+  requires actor in AccessOwner and actor != p and not p in AccessOwner
+  requires not (p has Payments.approve_std or p has Payments.approve_high
+                or p has Payments.reconcile or p has Vendors.maintain)
+  effect p joins TreasuryManager
+}
+admin rule appoint_senior_accountant(actor, p) {
+  requires actor in AccessOwner and actor != p
+  requires not (p has Payments.initiate or p has Payments.release
+                or p has Payments.approve_std or p has Payments.approve_high)
+  effect p joins SeniorAccountant
+}
+admin rule appoint_vendor_admin(actor, p) {
+  requires actor in AccessOwner and actor != p
+  requires not (p has Payments.initiate or p has Payments.release)
+  effect p joins VendorAdmin
+}
+admin rule appoint_access_owner(actor, p) {
+  requires actor in AccessOwner and actor != p
+  requires not (p has Payments.initiate or p has Payments.approve_std
+                or p has Payments.approve_high or p has Payments.release)
+  effect p joins AccessOwner
+}
+admin rule remove_controller(actor, p) {
+  requires actor in AccessOwner
+  requires at least 3 q. q has Payments.approve_std
+  effect p leaves AssistantController
+}
+admin rule remove_access_owner(actor, p) {
+  requires actor in AccessOwner and actor != p
+  requires at least 3 q. q in AccessOwner
+  effect p leaves AccessOwner
+}
+// DORA 21(1)(e)(ii): emergency access, as many banks implement it today
+admin rule break_glass_release(actor, p) {
+  requires actor in AccessOwner and actor != p
+  effect p gains Payments.release
+}
+
+// --- events (cannot be refused) ---------------------------------------------
+
+event leaver(p) { effect p departs }                       // D6
+event moves_out_of_treasury(p) {
+  requires p in TreasuryManager
+  effect p leaves TreasuryManager
+}

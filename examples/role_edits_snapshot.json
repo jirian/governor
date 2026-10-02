@@ -1,0 +1,12 @@
+{
+  "people": {
+    "ann": { "roles": ["AppOwner"] },   "art": { "roles": ["AppOwner"] },
+    "ron": { "roles": ["RoleOwner"] },  "rua": { "roles": ["RoleOwner"] }, "rio": { "roles": ["RoleOwner"] },
+    "ria": { "roles": ["RiskOfficer"] }, "rex": { "roles": ["RiskOfficer"] },
+    "cal": { "roles": ["Clerk"] },      "cid": { "roles": ["Clerk"] },
+    "abi": { "roles": ["Approver"] },   "amo": { "roles": ["Approver"] },
+    "ted": { "roles": ["Treasurer"] },
+    "sue": { "roles": ["SeniorTreasurer"] },
+    "tess": { "roles": ["Treasurer", "Auditor"] }
+  }
+}

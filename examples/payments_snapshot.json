@@ -1,0 +1,9 @@
+{
+  "people": {
+    "dana":  { "roles": ["PaymentsOwner"] },
+    "alice": { "roles": ["PaymentClerk"] },
+    "bob":   { "direct": ["Payments.approve"] },
+    "tara":  { "roles": ["Treasurer"] },
+    "ravi":  { "direct": ["Payments.release"] }
+  }
+}

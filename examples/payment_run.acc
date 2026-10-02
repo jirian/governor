@@ -1,0 +1,39 @@
+// A duty is work the bank must always be able to do. PaymentRun needs an
+// initiator and a *different* approver (maker-checker), and must survive any
+// one person being absent. The compiler turns this into counting invariants
+// via Hall's theorem, so admin rules are checked against it like any other
+// invariant.
+
+service Payments { levels: initiate, approve }
+
+role Clerk    grants Payments.initiate
+role Approver grants Payments.approve
+role Owner
+
+invariant FourEyes: no p. p has Payments.initiate and p has Payments.approve
+
+duty PaymentRun {
+  step initiate needs Payments.initiate
+  step approve  needs Payments.approve
+  distinct
+  resilient 1
+}
+
+admin rule appoint_approver(actor, p) {
+  requires actor in Owner
+  requires not p has Payments.initiate
+  effect p joins Approver
+}
+
+// Can leave the bank with a single approver: one sick day stops payments.
+admin rule remove_approver(actor, p) {
+  requires actor in Owner
+  effect p leaves Approver
+}
+
+// Same, but only while enough approvers remain.
+admin rule remove_approver_safely(actor, p) {
+  requires actor in Owner
+  requires at least 3 q. q has Payments.approve
+  effect p leaves Approver
+}

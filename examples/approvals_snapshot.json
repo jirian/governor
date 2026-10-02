@@ -1,0 +1,17 @@
+{
+  "people": {
+    "ceo":    {},
+    "owen":   { "manager": "ceo", "roles": ["AppOwner"] },
+    "olivia": { "manager": "ceo", "roles": ["AppOwner"] },
+    "oscar":  { "manager": "ceo", "roles": ["AppOwner"] },
+    "rachel": { "manager": "ceo", "roles": ["RiskOfficer"] },
+    "rob":    { "manager": "ceo", "roles": ["RiskOfficer"] },
+    "mia":    { "manager": "ceo" },
+    "cleo":   { "manager": "mia", "roles": ["Clerk"] },
+    "cody":   { "manager": "mia", "roles": ["Clerk"] },
+    "ada":    { "manager": "ceo", "roles": ["Approver"] },
+    "abe":    { "manager": "ceo", "roles": ["Approver"] },
+    "rex":    { "manager": "ceo", "roles": ["Releaser"] },
+    "ray":    { "manager": "ceo", "roles": ["Releaser"] }
+  }
+}

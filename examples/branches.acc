@@ -1,0 +1,60 @@
+// Branch banking: every branch must be able to make payments with maker-checker
+// on its own staff, and branch heads administer only their own branch.
+
+unit Bank
+unit Zurich within Bank
+unit Geneva within Bank
+unit Basel  within Bank
+
+service Payments { levels: initiate, approve }
+
+role Clerk      grants Payments.initiate
+role Approver   grants Payments.approve
+role BranchHead
+role HR
+
+invariant FourEyes: no p. p has Payments.initiate and p has Payments.approve
+invariant HeadsDontOperate:
+  no p. p in BranchHead and (p has Payments.initiate or p has Payments.approve)
+
+duty BranchPayments {
+  step initiate needs Payments.initiate
+  step approve  needs Payments.approve
+  distinct
+  resilient 1
+  per unit
+}
+duty BranchAdministration { step head needs BranchHead  per unit }
+
+admin rule appoint_clerk(actor, p) {
+  requires actor in BranchHead and actor shares unit with p
+  requires not p has Payments.approve and not p in BranchHead
+  effect p joins Clerk
+}
+admin rule appoint_approver(actor, p) {
+  requires actor in BranchHead and actor shares unit with p
+  requires not p has Payments.initiate and not p in BranchHead
+  effect p joins Approver
+}
+// Only while the branch keeps enough approvers. (A first version wrote
+// "exists unit u. p works in u and at least 3 q. q works in u and ...", which
+// also matches the parent unit Bank; the checker found it.)
+admin rule remove_approver(actor, p) {
+  requires actor in BranchHead and actor shares unit with p
+  requires at least 3 q. q shares unit with p and q has Payments.approve
+  effect p leaves Approver
+}
+// A head may hand an approver to another branch, if enough stay behind.
+admin rule second_approver(actor, p, unit u) {
+  requires actor in BranchHead and actor shares unit with p and p in Approver
+  requires at least 3 q. q shares unit with p and q has Payments.approve
+  effect p moves to u
+}
+// HR places a new hire, who has no unit and no access yet, in a branch.
+admin rule place_new_hire(actor, p, unit u) {
+  requires actor in HR and not (exists unit v. p works in v)
+  requires not (p has Payments.initiate or p has Payments.approve or p in BranchHead)
+  effect p moves to u
+}
+
+event leaver(p) { effect p departs }

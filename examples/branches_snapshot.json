@@ -1,0 +1,100 @@
+{
+ "people": {
+  "head_zurich": {
+   "unit": "Zurich",
+   "roles": [
+    "BranchHead"
+   ]
+  },
+  "head_geneva": {
+   "unit": "Geneva",
+   "roles": [
+    "BranchHead"
+   ]
+  },
+  "head_basel": {
+   "unit": "Basel",
+   "roles": [
+    "BranchHead"
+   ]
+  },
+  "clerk1_zurich": {
+   "unit": "Zurich",
+   "roles": [
+    "Clerk"
+   ]
+  },
+  "appr1_zurich": {
+   "unit": "Zurich",
+   "roles": [
+    "Approver"
+   ]
+  },
+  "clerk2_zurich": {
+   "unit": "Zurich",
+   "roles": [
+    "Clerk"
+   ]
+  },
+  "appr2_zurich": {
+   "unit": "Zurich",
+   "roles": [
+    "Approver"
+   ]
+  },
+  "clerk1_geneva": {
+   "unit": "Geneva",
+   "roles": [
+    "Clerk"
+   ]
+  },
+  "appr1_geneva": {
+   "unit": "Geneva",
+   "roles": [
+    "Approver"
+   ]
+  },
+  "clerk2_geneva": {
+   "unit": "Geneva",
+   "roles": [
+    "Clerk"
+   ]
+  },
+  "appr2_geneva": {
+   "unit": "Geneva",
+   "roles": [
+    "Approver"
+   ]
+  },
+  "clerk1_basel": {
+   "unit": "Basel",
+   "roles": [
+    "Clerk"
+   ]
+  },
+  "appr1_basel": {
+   "unit": "Basel",
+   "roles": [
+    "Approver"
+   ]
+  },
+  "clerk2_basel": {
+   "unit": "Basel",
+   "roles": [
+    "Clerk"
+   ]
+  },
+  "appr2_basel": {
+   "unit": "Basel",
+   "roles": [
+    "Approver"
+   ]
+  },
+  "hr_anna": {
+   "unit": "Zurich",
+   "roles": [
+    "HR"
+   ]
+  }
+ }
+}

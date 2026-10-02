@@ -1,0 +1,47 @@
+// A mover who keeps the access of their earlier middle-office job: a violation
+// nobody requested, so no request-time check sees it. mover_fixed.acc proves
+// the mover process correct.
+//
+// Inspired by, but NOT a reconstruction of, Société Générale 2008. SocGen's own
+// inspection report (Mission Green) does not say Kerviel kept old system access.
+// It describes a provisions function reserved for trading assistants "without
+// any technological protection preventing access by traders" (a role-design
+// gap, which `TradeVsControls` models), collusion with an assistant, and his
+// manager's departure as the trigger.
+
+unit Bank
+unit FrontOffice  within Bank
+unit MiddleOffice within Bank
+unit BackOffice   within Bank
+
+service Trading       { levels: trade }
+service Confirmations { levels: confirm, cancel }
+service Settlement    { levels: settle }
+
+role Trader            grants Trading.trade
+role ConfirmationClerk grants Confirmations.confirm, Confirmations.cancel
+role SettlementClerk   grants Settlement.settle
+role DeskHead          // appoints people within their own unit
+
+invariant TradeVsControls:
+  no p. p has Trading.trade
+        and (p has Confirmations.confirm or p has Confirmations.cancel or p has Settlement.settle)
+invariant FrontOfficeHoldsNoControls:
+  no p. p works in FrontOffice
+        and (p has Confirmations.confirm or p has Confirmations.cancel or p has Settlement.settle)
+
+duty Confirmation { step confirm needs Confirmations.confirm  resilient 1 }
+
+admin rule appoint_trader(actor, p) {
+  requires actor in DeskHead and actor shares unit with p and p works in FrontOffice
+  requires not (p has Confirmations.confirm or p has Confirmations.cancel or p has Settlement.settle)
+  effect p joins Trader
+}
+admin rule appoint_confirmation_clerk(actor, p) {
+  requires actor in DeskHead and actor shares unit with p and p works in MiddleOffice
+  requires not p has Trading.trade
+  effect p joins ConfirmationClerk
+}
+
+// The mover process as it was: change the unit, keep everything else.
+event transfer(p, unit u) { effect p moves to u }

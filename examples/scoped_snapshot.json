@@ -1,0 +1,13 @@
+{
+  "people": {
+    "hq":     { "unit": "Zurich", "roles": ["HQAdmin"] },
+    "head_z": { "unit": "Zurich", "roles": ["BranchHead@Zurich"] },
+    "head_g": { "unit": "Geneva", "roles": ["BranchHead@Geneva"] },
+    "carl":   { "unit": "Zurich", "roles": ["Clerk@Zurich"] },
+    "zoe":    { "unit": "Zurich", "roles": ["Clerk@Zurich", "Approver@Geneva"] },
+    "gil":    { "unit": "Geneva", "roles": ["Clerk@Geneva"] },
+    "gwen":   { "unit": "Geneva", "roles": ["Clerk@Geneva"] },
+    "zack":   { "unit": "Zurich", "roles": ["Approver@Zurich"] },
+    "rita":   { "unit": "Zurich", "roles": ["Approver@Bank"] }
+  }
+}

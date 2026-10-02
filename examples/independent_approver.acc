@@ -1,0 +1,19 @@
+// Outside EPR (forall-exists over reporting lines), yet Z3 proves it quickly.
+service Payments { levels: initiate, approve }
+role Clerk    grants Payments.initiate
+role Approver grants Payments.approve
+invariant FourEyes: no p. p has Payments.initiate and p has Payments.approve
+invariant IndependentApprover:
+  forall p. not p has Payments.initiate
+            or (exists a. a has Payments.approve and not a is above p)
+// Guarded: only appoint a clerk who already has an independent approver.
+admin rule appoint_clerk(actor, p) {
+  requires actor manages p and not p has Payments.approve
+  requires exists a. a has Payments.approve and not a is above p
+  effect p joins Clerk
+}
+// Approvers are only added, never removed; nobody is reassigned.
+admin rule appoint_approver(actor, p) {
+  requires actor manages p and not p has Payments.initiate
+  effect p joins Approver
+}
