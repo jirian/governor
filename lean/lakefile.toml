@@ -1,0 +1,19 @@
+name = "governor"
+version = "0.1.0"
+defaultTargets = ["Governor"]
+
+[[lean_lib]]
+name = "Governor"
+
+[[lean_exe]]
+name = "governor-eval"
+root = "Main"
+
+[[require]]
+name = "mathlib"
+git = "https://github.com/leanprover-community/mathlib4"
+rev = "v4.35.0"
+
+[[lean_exe]]
+name = "governor-check"
+root = "CheckMain"
