@@ -1,0 +1,8 @@
+{
+ "people": {
+  "admin": {"roles": ["Admin"]},
+  "hod":   {"roles": ["Employee@B01", "FA@B01", "FA_HOD@B01"]},
+  "ana":   {"roles": ["Employee@B01", "FA@B01", "FA_Senior@B01", "FA_Special@B01"]},
+  "new":   {"roles": ["Employee@B01"]}
+ }
+}
