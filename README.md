@@ -1,0 +1,325 @@
+# Governor
+
+A policy language for access control in banks: roles, permissions, the admin rules that change
+who holds them, invariants (separation of duty, counting), duties that must stay staffed despite
+absences, events and exceptions. Research prototype; the checker is being moved into Lean (see
+below).
+
+Governor is an IAM modeling language in which admin rules are part of the program. Each rule is checked to
+preserve every invariant from **every** valid state, so the invariants hold under any sequence of
+admin actions.
+
+```
+uv sync                                    # Python 3.11+, installs z3-solver and lark
+uv run governor check examples/payments.acc --snapshot examples/payments_snapshot.json
+uv run governor diff examples/payments.acc examples/payments_v2.acc   # what a change newly allows
+uv run pytest
+uv run python -u scripts/scale.py 1 10 40 80
+```
+
+The case studies in `studies/` use third-party data that this repository does not
+redistribute. `scripts/fetch_datasets.sh` downloads it into `datasets/`. Then
+`scripts/sap_sod.py` and `scripts/arbac_bench.py` regenerate `examples/sap/` and
+`examples/arbac/`. Without the data, the tests that need it are skipped.
+
+## Lean mechanization (`lean/`)
+
+`lean/Governor/Semantics.lean` is an executable deep embedding of the compiled core. It covers
+people, roles with fixed and editable grants, reporting lines, exception access, formulas with
+counting, and every effect. Four results are proved:
+- inductive soundness (T1),
+- the single-subject lemma (T6),
+- resilience levels (T7),
+- the resilient Hall compilation of duties (T3, using Mathlib's Hall theorem), connected to the
+  semantics: the compiled counting formulas evaluate true exactly when the duty is feasible
+  despite any s absences (`Governor/Duty.lean`).
+
+There is no `sorry`, and the proofs use only the standard axioms. The executable `governor-eval`
+applies effects and evaluates formulas with the Lean semantics. `tests/test_lean_differential.py`
+checks the Python implementation against it on 10,000 random cases.
+
+```
+cd lean && lake exe cache get && lake build && lake build governor-eval governor-check
+# Lean 4.35.0 and Mathlib v4.35.0, both pinned; the prebuilt Mathlib cache is about 7 GB
+```
+
+### The Lean checker (in progress)
+
+`governor-check` is the checker's core reimplemented in Lean, so that the code
+that runs is the code that is proved. Today it takes the elaborated core program
+from the Python front end and replaces the Python Z3 backend for the main matrix:
+
+```
+governor export examples/payments.acc > core.json
+GOVERNOR_Z3=.venv/bin/z3 lean/.lake/build/bin/governor-check core.json
+```
+
+- `Governor/Check/Smt.lean`: a small SMT language with its semantics and SMT-LIB printer.
+- `Governor/Check/VC.lean`: verification conditions. Symbolic states follow `applyEffect`
+  effect by effect, plus the frame test and slicing.
+- `Governor/Check/Sound.lean`: `preserved_sound`. If the checker reports `preserved` (by the
+  frame test, or because the solver found the query unsatisfiable with any subset of the
+  assumptions), then the rule keeps the invariant true from every valid state. A valid state
+  here means one whose people are listed once, whose rule parameters are among the people, and
+  whose role grants are editable ones. No `sorry`; standard axioms only.
+- **Checked by the driver** (the theorem's side conditions): rules mention only their parameters,
+  invariants are closed, and no name contains `|`, `\` or `:`, which keeps the printer injective.
+- **Trusted:**
+  - the solver's `unsat`;
+  - the SMT-LIB printer agreeing with `denote`;
+  - the Python front end that produces the core program.
+- `Governor/Check/Model.lean`, with `cti_sound` in `Sound.lean`: every `cti` is certified.
+  The solver's model is read back as a concrete state and checked with the semantics itself:
+  every invariant holds, the guard holds, and the invariant fails afterwards. The model reader
+  is not trusted, because a misread model just fails the check and the pair is reported
+  `unconfirmed`.
+
+`tests/test_lean_checker.py` compares its verdicts with the Python checker's on every
+example and three case studies. They agree on every decided pair. The two checkers leave the
+same two duty pairs (approvals, treasury) undecided.
+
+## Language
+
+```
+service Payments { levels: initiate, approve, release }
+
+role PaymentClerk   grants Payments.initiate
+role PaymentManager grants Payments.approve  inherits PaymentClerk
+
+invariant FourEyes:    no p. p has Payments.initiate and p has Payments.approve
+invariant FullControl: no p. p has all levels of Payments
+invariant Coverage:    at least 2 p. p has Payments.release
+
+admin rule grant_approve(actor, p) {
+  requires actor in PaymentsOwner
+  requires not p has Payments.initiate
+  effect p gains Payments.approve
+}
+```
+
+- Admin rights declared on roles:
+
+  ```
+  role AppOwner
+    can appoint Approver to p approved by AppOwner, manager of p outside reporting line
+      when not p has Payments.initiate
+    can remove Approver from p
+  ```
+
+  - Verbs: `appoint`/`remove` a role, and `grant`/`revoke` a permission.
+  - Each clause becomes an admin rule with these participants:
+    - an initiator in the role;
+    - one approver per `approved by` entry, either a member of a role or the target's manager.
+  - All participants are pairwise distinct and never the person changed. Self-approval is
+    excluded by construction.
+  - `outside reporting line` additionally requires that no participant is above the target.
+  - Each distinct set of participant roles also gets a **staffing duty**: enough distinct people
+    in those roles, surviving one absence, so the change stays possible.
+- Role definitions can change:
+  - `role RoleOwner can add Payments.release to Treasurer [approved by …] [when …]` and
+    `can drop … from …`.
+  - In plain rules and events the effects are `Treasurer now grants S.l` and
+    `Treasurer no longer grants S.l`.
+  - Only the (role, permission) pairs some rule can edit become part of the state. A grant added
+    to a role also reaches every role that inherits it.
+  - Built in: nobody taking part in an `add` may hold the role being enriched.
+  - A `when` guard can do impact analysis, for example
+    `when no p. p in Auditor and p has Payments.initiate`.
+- Exceptions (sanctioned violations):
+
+  ```
+  exception Emergency { waives FourEyes, ReleaseApart  owned by RiskOfficer }
+  exception Cover     { owned by RiskOfficer  covers duties }
+  role Admin can grant Payments.approve to p as Emergency approved by RiskOfficer
+  ```
+
+  - Exception access is held separately. In snapshots, give each person `"exceptions": {"Emergency": [...]}`.
+  - A waived invariant is checked on normal access only, so every violation of it is caused by a
+    live exception. Every other invariant, and every guard, also sees exception access.
+  - Duties count only normal access, unless a kind `covers duties`. The bank must never *need*
+    emergency access to operate.
+  - Each kind gets an expiry event, `Kind.expires(p)`, and the checker proves expiry is always
+    safe. Its owner gets a rule, `Kind.end`, to end an exception early.
+  - Time is abstract: there is no "4 hours", only "it will end, and ending it is safe".
+  - Plain effects: `p gains S.l as Kind` and `p loses exception Kind`.
+- Channels outside the governed rules: `channel AppConsole { grants Payments.approve  assigns Approver }`.
+  Every grant through a channel is an event nobody can refuse.
+- `governor diff old.acc new.acc` runs every snapshot-free check on both versions and lists what the
+  change newly makes possible, what it fixes, and what remains. It exits 1 on regressions, which
+  suits CI on policy changes.
+- Self-approval check for plain `admin rule`s: the solver reports any rule whose acting parameter
+  can be the person who gains access. It flagged 6 of the 9 hand-written example policies.
+- Duties: work the organization must always be able to do.
+
+  ```
+  duty PaymentRun {
+    step initiate needs Payments.initiate
+    step approve  needs Payments.approve
+    distinct      // different people for different steps (maker-checker)
+    resilient 1   // still possible if any one person is absent
+  }
+  ```
+
+  A duty compiles to counting invariants via Hall's theorem: for every subset T of steps, at
+  least |T| + s people can do some step in T. That is exactly the condition for assigning the
+  steps to distinct people after any s absences. A test checks it against brute force. Every
+  condition is an existential count, so duties stay decidable. Admin rules are checked against
+  duties like any other invariant. If duties and other invariants contradict each other, the
+  sanity check names the minimal conflicting set using an unsat core.
+- Events: things that happen and cannot be refused, such as
+  `event leaver(p) { effect p departs }`.
+  - SoD invariants must survive events as written.
+  - A duty with `resilient s` only has to stay at s − 1.
+  - From a snapshot, the tool searches for the shortest admin repair after each event, with one
+    fresh hire available, and explains when no admin rule could repair it.
+- Org structure: `unit Zurich within Bank`.
+  - Snapshots give each person a `"unit"`.
+  - Atoms: `p works in U` (which includes sub-units) and `p shares unit with q`.
+  - Quantifiers: `forall unit u. F` and `exists unit u. F`. These range over *all* units,
+    parents included, which is easy to get wrong; see `examples/branches.acc`.
+  - Rule and event parameters can be units, e.g. `event transfer(p, unit u)`.
+  - Effect: `p moves to u`.
+  - Duties: `per unit`.
+  - Units are a finite tree known when the policy is written, so every unit construct expands into
+    ordinary membership atoms. People stay symbolic, and the logic stays decidable. "Everyone works
+    in at most one unit" is built in.
+- `p has at least k of {S.a, S.b, ...}`: the k-of-n shorthand.
+- Reporting lines:
+  - Snapshots give each person a `"manager"`.
+  - Atoms: `m manages p`, and `m is above p` (within 4 management levels, so no transitive closure
+    is needed).
+  - Effect: `p reports to m`.
+  - Built in: at most one line manager per person, and no management cycles of up to 4 levels.
+  - Reporting lines make the logic non-monadic. Checks stay decidable while invariants avoid ∀∃
+    (EPR), and the tool flags those that don't. The profile compression is switched off for
+    snapshots with reporting lines.
+- Unit-scoped permissions (the SAP company-code pattern):
+  - `service Payments scoped by unit { ... }`.
+  - `p has Payments.approve at u` holds when the permission is granted at u or at a parent unit.
+  - Effects: `p joins Approver at u` and `p gains S.l at u`.
+  - Roles become per-unit automatically when they grant scoped permissions or are used `at` a unit.
+  - In snapshots, such roles are written `Approver@Zurich`.
+  - In `per unit` duties, a scoped step counts whoever holds it *for* that unit, wherever they work.
+- Formulas: `p has S.l`, `p has all levels of S`, `p in Role`, `p = q`, `p != q`, `not`, `and`,
+  `or`, `forall/exists/no x, y. F`, `at least k x. F`, `at most k x. F`.
+- `has` and `in` are *effective*: they include direct grants and everything inherited through
+  roles.
+- Effects: `p gains S.l`, `p loses S.l`, `p joins R`, `p leaves R`. `loses` removes only the
+  direct grant, so access a person also gets through a role survives the revoke. Some
+  counterexamples come from exactly that.
+
+## What `check` does
+
+1. **Fragment.** Each verification condition is
+   `Inv(pre) ∧ Guard(pre) ∧ ¬I(post)` over one uninterpreted sort with unary predicates. It is in
+   EPR (decidable) iff no ∃ sits under a ∀ after pushing negations inward. Invariants must
+   therefore not mix quantifiers, and guards must not be ∀∃. Constant-k counting stays in the
+   fragment. The role hierarchy is static, so inheritance is compiled away and the logic never
+   needs transitive closure. Constructs that leave EPR are flagged.
+2. **Sanity.** The invariants are jointly satisfiable, so the proofs are not vacuous, and every
+   rule can fire in some valid state.
+3. **Inductive check, per rule × invariant.** The tool first applies the frame rule: a rule that
+   writes nothing the invariant reads preserves it, with no solver call. Otherwise it runs a
+   sliced Z3 query that assumes only the invariants sharing atoms with the check, and falls back
+   to all invariants when the sliced query finds a model. A counterexample to induction (CTI) is
+   extracted into a concrete state and re-checked by the independent concrete evaluator, which
+   acts as a differential test. It is then greedily minimized.
+4. **Snapshot.** People with identical access are interchangeable, because every predicate is
+   unary and counts compare only against constants. The tool therefore compresses the snapshot to
+   a cutoff number of people per access profile before searching. The cutoff is the largest count
+   in the policy plus the people a plan can bind. The searches run in Z3 over that finite set, and
+   only for invariants whose inductive check failed: an inductive invariant cannot be broken from
+   a valid state. The tool checks the JSON entitlement data against every invariant, with
+   witnesses. It then searches breadth-first from the snapshot over admin actions, up to
+   `--depth`. Each CTI is then classified:
+   - **REAL**: the tool prints the shortest admin sequence that breaks the invariant.
+   - **Unreachable within the depth**: the invariant probably needs a helper invariant. See
+     `examples/four_eyes_weak.acc` versus `four_eyes_strong.acc`.
+
+## Results so far
+
+- `payments.acc` finds four bugs, each reachable in one step from the snapshot:
+  - Promoting someone to manager gives them initiate and approve through inheritance.
+  - The owner can promote themselves.
+  - Revoking a direct `release` grant drops coverage below two people.
+- `scripts/scale.py` runs synthetic policies of 80 services with 240 roles, 240 invariants and
+  240 rules. That is 57,600 checks in about 4.6 s, of which only 480 reach the solver. The time
+  does not depend on headcount.
+- **Caveat:** in the synthetic policies the services are independent. Real policies share admin
+  roles and have SoD rules spanning services, which will enlarge the slices.
+
+- `payment_run.acc`: `remove_approver` can leave a single approver, which is real in one step
+  from the snapshot. Guarding the rule with `at least 3 q. q has Payments.approve` fixes it.
+- `impossible.acc`: the duty needs two approvers while another invariant caps approvers at one.
+  The tool reports that no organization can satisfy the policy and names the two conflicting
+  conditions.
+
+- `approvals.acc` is written entirely in the role-centric syntax.
+  - None of its approval conditions exclude application owners as targets, so owners can become
+    operators.
+  - RiskOfficer's direct `grant` breaks four-eyes.
+  - The staffing duties show that nobody may appoint new application owners or risk officers:
+    "who appoints the appointers?"
+- `exceptions.acc`:
+  - Emergency grants never break the SoD rules they waive.
+  - A forgotten condition still lets two emergency grants give one person total control, which is
+    not waived.
+  - Expiry is always safe.
+  - Ending cover early can leave a duty unstaffed.
+- `payments_v2.acc` versus `payments.acc` (diff): the change fixes 4 problems, introduces 3 through
+  a newly declared payments console, and leaves the inherited manager-clerk conflict in place.
+- `role_edits.acc`:
+  - An impact guard checks only one of the conflicts the edit can create. It misses a
+    treasurer-auditor.
+  - Adding a permission to Treasurer breaks SoD for a senior treasurer who only inherits the role.
+  - A clean-up drop removes all release capability at once.
+  - `appoint Auditor` is harmless today but becomes a path to four-eyes violations two steps
+    later, after someone edits the Auditor role. Request-time checks see neither step as
+    dangerous.
+- `design_gap.acc` is the role-design gap SocGen's inspection report documents:
+  - A role bundles a function the stated rule reserves for another role. Role lint flags it on day
+    one.
+  - The desk manager is a single point of failure.
+- `mover.acc` / `mover_fixed.acc` model the mover pattern. A transfer to the front office that
+  keeps confirmation rights is a violation nobody requested. Once the mover process strips
+  unit-bound access, every check passes.
+  - The example is inspired by Société Générale 2008, but SocGen's inspection report does not say
+    Kerviel kept old access. It describes a role-design gap, collusion, and a manager's departure.
+    See `reports/IAM practitioner evidence.md`.
+- `branches.acc` has duties per branch and administration scoped to one's own branch:
+  - The checker caught a guard written over `exists unit` that also matched the parent unit.
+  - Most leavers are repaired within two steps, typically "HR places a new hire, the branch head
+    appoints them".
+  - A lost branch head cannot be replaced by anyone.
+- `scripts/big_snapshot.py 50000`: a 50,000-person bank (13 access profiles) is fully checked in
+  about 37 s, against 32 s for 5,000 people. The time is solver work over the compressed
+  representatives, not headcount.
+- `treasury.acc` is a case study encoded from DORA, NIST, AWS, Oracle and SAP guidance. See
+  `studies/expressiveness.md` for the 30-item corpus, its classification and the findings.
+
+- `reporting.acc`: line-manager provisioning, and no approving payments initiated below you.
+  - An unguarded `reassign` rule, and a reorganization event, can each put a clerk under an
+    approver.
+  - The checker also found that `reassign` could create a management cycle.
+  - `independent_approver.acc` is a ∀∃ invariant over reporting lines. It is outside EPR, yet Z3
+    proves the guarded rules in 0.2 s.
+- `scoped.acc`: per-branch approval authority.
+  - A head-office rule appointing approvers for all branches checks only head-office-level grants,
+    and is *real* from the snapshot.
+  - The same rules instantiated at the parent unit are *latent*: nobody holds that authority yet.
+
+## Not yet done
+
+- Compression for snapshots with reporting lines. One option is to group people by profile and
+  by their position in the hierarchy, up to the `is above` depth.
+- Admin rules that change the rules or roles themselves.
+- A non-EPR fallback: bounded or CHC-based checks for flagged constructs.
+- A proof of the compression cutoff. It is a standard argument for monadic logic with counting,
+  but it is not yet written down.
+- Importers for Entra ID, AWS IAM, SailPoint and SAP GRC data.
+- The parser and elaboration in Lean, so the Python front end leaves the trusted base.
+
+## Licence
+
+Apache-2.0; see `LICENSE`. The datasets fetched by `scripts/fetch_datasets.sh` carry their own
+terms.
