@@ -99,10 +99,12 @@ def parseRule (j : Json) : Except String NamedRule := do
                      effects := ← (← (← j.getObjVal? "effects").getArr?).toList.mapM parseEffect } }
 
 def parseProgram (j : Json) : Except String Program := do
+  let rules ← (← optArr j "rules").toList.mapM parseRule
+  let events ← (← optArr j "events").toList.mapM parseRule
   return { policy := ← parsePolicy j
+           editable := editedGrants (rules ++ events)
            invariants := ← (← (← j.getObjVal? "invariants").getArr?).toList.mapM fun i => do
              pure ((← str (← i.getObjVal? "name")), (← parseFormula (← i.getObjVal? "formula")))
-           rules := ← (← optArr j "rules").toList.mapM parseRule
-           events := ← (← optArr j "events").toList.mapM parseRule }
+           rules, events }
 
 end Governor.Check.Json

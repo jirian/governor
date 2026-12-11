@@ -1,0 +1,21 @@
+positive_1 rc=0 wall=0s mohawk_positive_1 {'rules': 9, 'load_s': 0.01, 'cone': 9, 'answer': 'reachable: forward plan of 2 steps, replayed', 'shortest': 1, 'solve_s': 0.02}
+positive_2 rc=0 wall=0s mohawk_positive_2 {'rules': 20, 'load_s': 0.02, 'cone': 20, 'answer': 'reachable: forward plan of 10 steps, replayed', 'shortest': 1, 'solve_s': 0.03}
+positive_3 rc=0 wall=2s mohawk_positive_3 {'rules': 87, 'load_s': 0.05, 'cone': 87, 'answer': 'reachable: forward plan of 38 steps, replayed', 'shortest': 3, 'solve_s': 0.86}
+positive_4 rc=0 wall=0s mohawk_positive_4 {'rules': 178, 'load_s': 0.11, 'cone': 178, 'answer': 'reachable: forward plan of 64 steps, replayed', 'shortest': 1, 'solve_s': 0.12}
+positive_5 rc=0 wall=2s mohawk_positive_5 {'rules': 879, 'load_s': 0.54, 'cone': 879, 'answer': 'reachable: forward plan of 178 steps, replayed', 'shortest': 1, 'solve_s': 0.72}
+positive_6 rc=0 wall=1s mohawk_positive_6 {'rules': 2180, 'load_s': 1.17, 'cone': 2180, 'answer': 'reachable: forward plan of 906 steps, replayed', 'solve_s': 0.07}
+positive_7 rc=0 wall=16s mohawk_positive_7 {'rules': 17686, 'load_s': 13.42, 'cone': 17678, 'answer': 'reachable: forward plan of 7486 steps, replayed', 'solve_s': 2.34}
+positive_8 rc=0 wall=204s mohawk_positive_8 {'rules': 83561, 'load_s': 163.69, 'cone': 83534, 'answer': 'reachable: forward plan of 27354 steps, replayed', 'solve_s': 39.46}
+positive_9 rc=0 wall=378s mohawk_positive_9 {'rules': 125520, 'load_s': 375.55, 'cone': 125467, 'answer': 'reachable: forward plan of 4992 steps, replayed', 'solve_s': 2.34}
+positive_10 rc=0 wall=1648s mohawk_positive_10 {'rules': 176796, 'load_s': 1021.58, 'cone': 176714, 'answer': 'reachable: forward plan of 73352 steps, replayed', 'solve_s': 625.68}
+positive_11 rc=124 wall=2401s 
+mixed_1 rc=0 wall=0s mohawk_mixed_1 {'rules': 8, 'load_s': 0.02, 'cone': 8, 'answer': 'reachable: forward plan of 6 steps, replayed', 'shortest': 1, 'solve_s': 0.01}
+mixed_2 rc=0 wall=0s mohawk_mixed_2 {'rules': 21, 'load_s': 0.01, 'cone': 21, 'answer': 'reachable: forward plan of 4 steps, replayed', 'shortest': 2, 'solve_s': 0.06}
+mixed_3 rc=0 wall=0s mohawk_mixed_3 {'rules': 87, 'load_s': 0.05, 'cone': 87, 'answer': 'reachable: forward plan of 16 steps, replayed', 'shortest': 1, 'solve_s': 0.06}
+mixed_4 rc=0 wall=1s mohawk_mixed_4 {'rules': 176, 'load_s': 0.1, 'cone': 176, 'answer': 'reachable: forward plan of 42 steps, replayed', 'shortest': 2, 'solve_s': 0.62}
+mixed_5 rc=0 wall=2s mohawk_mixed_5 {'rules': 871, 'load_s': 0.42, 'cone': 862, 'answer': 'reachable: forward plan of 338 steps, replayed', 'shortest': 1, 'solve_s': 0.65}
+mixed_6 rc=0 wall=1s mohawk_mixed_6 {'rules': 2200, 'load_s': 1.14, 'cone': 2193, 'answer': 'reachable: forward plan of 382 steps, replayed', 'solve_s': 0.04}
+mixed_7 rc=0 wall=14s mohawk_mixed_7 {'rules': 17535, 'load_s': 13.44, 'cone': 17334, 'answer': 'reachable: forward plan of 442 steps, replayed', 'solve_s': 0.18}
+mixed_8 rc=0 wall=163s mohawk_mixed_8 {'rules': 81206, 'load_s': 154.17, 'cone': 80172, 'answer': 'reachable: forward plan of 14930 steps, replayed', 'solve_s': 8.34}
+mixed_9 rc=0 wall=342s mohawk_mixed_9 {'rules': 127711, 'load_s': 314.42, 'cone': 126334, 'answer': 'reachable: forward plan of 26508 steps, replayed', 'solve_s': 27.52}
+mixed_10 rc=0 wall=575s mohawk_mixed_10 {'rules': 176062, 'load_s': 552.16, 'cone': 174168, 'answer': 'reachable: forward plan of 23562 steps, replayed', 'solve_s': 21.72}

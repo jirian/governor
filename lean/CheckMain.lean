@@ -1,10 +1,12 @@
 import Lean.Data.Json
 import Governor.Check.Input
 import Governor.Check.Model
+import Governor.Front.Elab
 
 /-!
 # governor-check
 
+    governor-check policy.acc [z3-path]
     governor-check program.json [z3-path]
 
 Reads a core program (written by `governor export`), builds the verification
@@ -75,7 +77,11 @@ def main (args : List String) : IO UInt32 := do
   let z3 ← match args[1]? with
     | some p => pure p
     | none => pure ((← IO.getEnv "GOVERNOR_Z3").getD "z3")
-  let pr ← match Json.parse (← IO.FS.readFile file) >>= parseProgram with
+  let src ← IO.FS.readFile file
+  -- A policy file goes through the Lean front end; JSON is the exported core.
+  let loaded := if file.endsWith ".acc" then Governor.Front.load src
+    else Json.parse src >>= parseProgram
+  let pr ← match loaded with
     | .ok pr => pure pr
     | .error e => IO.eprintln s!"error: {e}"; return 2
   -- The side conditions of `preserved_sound`, and an injective printer.

@@ -29,18 +29,20 @@ structure NamedRule where
   params : List String
   rule : Rule String String
 
+/-- Role grants that some rule or event edits: the only ones that are state. -/
+def editedGrants (rules : List NamedRule) : List (String × String) :=
+  (rules.flatMap fun r => r.rule.effects.filterMap fun
+    | .roleAdds r p | .roleDrops r p => some (r, p)
+    | _ => none).eraseDups
+
 structure Program where
   policy : Policy String String
   invariants : List (String × F)
   rules : List NamedRule
   events : List NamedRule
-
-/-- Role grants that some rule or event edits: the only ones that are state.
-Computed from the rules, not taken from the input. -/
-def Program.editable (pr : Program) : List (String × String) :=
-  (pr.rules ++ pr.events).flatMap fun r => r.rule.effects.filterMap fun
-    | .roleAdds r p | .roleDrops r p => some (r, p)
-    | _ => none
+  /-- Role grants that are state (`editedGrants` of the rules and events).
+  Soundness holds for any list, as long as states only grant these. -/
+  editable : List (String × String)
 
 def fv : F → List String
   | .has x _ | .inRole x _ | .xhas x _ _ => [x]

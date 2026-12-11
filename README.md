@@ -46,14 +46,19 @@ cd lean && lake exe cache get && lake build && lake build governor-eval governor
 ### The Lean checker (in progress)
 
 `governor-check` is the checker's core reimplemented in Lean, so that the code
-that runs is the code that is proved. Today it takes the elaborated core program
-from the Python front end and replaces the Python Z3 backend for the main matrix:
+that runs is the code that is proved. It reads a policy directly (the Lean front
+end covers the whole `.acc` language), or the core program exported by Python:
 
 ```
-governor export examples/payments.acc > core.json
-GOVERNOR_Z3=.venv/bin/z3 lean/.lake/build/bin/governor-check core.json
+lean/.lake/build/bin/governor-check examples/payments.acc .venv/bin/z3
+governor export examples/payments.acc > core.json    # the Python front end, for comparison
 ```
 
+- `Governor/Front/Parse.lean`, `Governor/Front/Elab.lean`: the parser and elaboration. These
+  cover units and unit-scoped services and roles, duties (Hall), role abilities, exceptions,
+  channels, inheritance closure and miniscoping, as `model.py` does. On Mohawk's largest
+  ARBAC test (354,027 rules) parsing, elaboration and every check take 10 s. The Python front
+  end could not load it in 40 minutes.
 - `Governor/Check/Smt.lean`: a small SMT language with its semantics and SMT-LIB printer.
 - `Governor/Check/VC.lean`: verification conditions. Symbolic states follow `applyEffect`
   effect by effect, plus the frame test and slicing.
@@ -67,16 +72,21 @@ GOVERNOR_Z3=.venv/bin/z3 lean/.lake/build/bin/governor-check core.json
 - **Trusted:**
   - the solver's `unsat`;
   - the SMT-LIB printer agreeing with `denote`;
-  - the Python front end that produces the core program.
+  - the front end (now in Lean, but elaboration is not proved against a source-level
+    semantics: it defines what a policy means).
 - `Governor/Check/Model.lean`, with `cti_sound` in `Sound.lean`: every `cti` is certified.
   The solver's model is read back as a concrete state and checked with the semantics itself:
   every invariant holds, the guard holds, and the invariant fails afterwards. The model reader
   is not trusted, because a misread model just fails the check and the pair is reported
   `unconfirmed`.
 
-`tests/test_lean_checker.py` compares its verdicts with the Python checker's on every
-example and three case studies. They agree on every decided pair. The two checkers leave the
-same two duty pairs (approvals, treasury) undecided.
+Still Python only: the sanity checks and lints, events, degraded mode, snapshot search,
+`diff`, and the symmetry and model-completion optimizations.
+
+`tests/test_lean_checker.py` compares verdicts on every example and five case studies, in
+three ways: the Lean front end, the Python front end, and the Python checker. They agree on
+every decided pair. Both checkers leave the same two duty pairs (approvals, treasury)
+undecided.
 
 ## Language
 
@@ -317,7 +327,8 @@ admin rule grant_approve(actor, p) {
 - A proof of the compression cutoff. It is a standard argument for monadic logic with counting,
   but it is not yet written down.
 - Importers for Entra ID, AWS IAM, SailPoint and SAP GRC data.
-- The parser and elaboration in Lean, so the Python front end leaves the trusted base.
+- The rest of the checker in Lean: sanity checks and lints, events, degraded mode, snapshot
+  search and `diff`, then symmetry reduction with a proof.
 
 ## Licence
 

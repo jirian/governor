@@ -33,6 +33,29 @@ def lean_matrix(prog, tmp_path):
     return {(r, i): s for r, i, s in (line.split("\t") for line in out.splitlines())}
 
 
+def lean_matrix_source(path):
+    """The Lean front end on the .acc file itself; None if it does not support the policy yet."""
+    res = subprocess.run([str(EXE), str(path), str(Z3 if Z3.exists() else "z3")],
+                         capture_output=True, text=True)
+    if "not supported by the Lean front end" in res.stderr:
+        return None
+    assert res.returncode == 0, res.stderr
+    return {(r, i): s for r, i, s in (line.split("\t") for line in res.stdout.splitlines())}
+
+
+@pytest.mark.parametrize("path", POLICIES, ids=lambda p: p.name)
+def test_lean_front_end_agrees(path, tmp_path):
+    """The Lean parser and elaborator give the same verdicts as the exported core."""
+    source = lean_matrix_source(path)
+    if source is None:
+        pytest.skip("uses a construct the Lean front end does not support yet")
+    core = lean_matrix(load(path.read_text()), tmp_path)
+    assert source.keys() == core.keys()
+    # A solver timeout can make one run "unknown" where another decides.
+    assert {k: v for k, v in source.items() if "unknown" not in (v, core[k])} == \
+        {k: v for k, v in core.items() if "unknown" not in (v, source[k])}
+
+
 @pytest.mark.parametrize("path", POLICIES, ids=lambda p: p.name)
 def test_lean_and_python_checkers_agree(path, tmp_path):
     prog = load(path.read_text())
