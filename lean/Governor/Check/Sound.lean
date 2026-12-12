@@ -496,7 +496,8 @@ with any subset of the assumptions, unsatisfiable), then from every valid
 state, `R` with parameters among the people leaves `φ` true. -/
 theorem preserved_sound (pr : Program) (R : NamedRule) (hR : R.WF) (φ : F)
     (hφ : φ ∈ pr.invariants.map Prod.snd) (hclosed : ∀ ψ ∈ pr.invariants.map Prod.snd, fv ψ = [])
-    (hverdict : (query pr R φ).framed = true ∨ ∃ keep, Unsat ((query pr R φ).formula keep))
+    (hverdict : (query pr R φ).framed = true ∨
+      ∃ sub, (∀ a ∈ sub, a ∈ (query pr R φ).assumptions) ∧ Unsat ((query pr R φ).formulaOf sub))
     (σ : State String String String) (ρ : String → String) (hnd : σ.people.Nodup)
     (hne : σ.people ≠ []) (hpar : ∀ x ∈ R.params, ρ x ∈ σ.people)
     (hgw : GrantsWF pr.editable σ) (hinv : Inv pr.policy (pr.invariants.map Prod.snd) σ)
@@ -528,7 +529,7 @@ theorem preserved_sound (pr : Program) (R : NamedRule) (hR : R.WF) (φ : F)
     fun ρ₁ ρ₂ => eval_congr _ _ φ ρ₁ ρ₂ (by simp [hφc])
   intro ρ'
   rw [closed_env ρ' ρν]
-  rcases hverdict with hframe | ⟨keep, hunsat⟩
+  rcases hverdict with hframe | ⟨sub, hsub, hunsat⟩
   · -- Frame: the post-state goal is the pre-state goal, which holds.
     have : (query pr R φ).goalPre = (query pr R φ).goalPost := by
       simpa [Query.framed] using hframe
@@ -536,15 +537,15 @@ theorem preserved_sound (pr : Program) (R : NamedRule) (hR : R.WF) (φ : F)
     exact hinv φ hφ ρν
   · by_contra hbad
     apply hunsat (Dom σ) (model σ) ν ⟨dflt⟩
-    simp only [Query.formula, denote_and', denote_every, denote_not', hgoal, hbad, id]
+    simp only [Query.formulaOf, denote_and', denote_every, denote_not', hgoal, hbad, id]
     refine ⟨?_, ?_, by simp⟩
     · intro a ha
-      obtain ⟨ha, -⟩ := List.mem_filter.1 ha
-      simp only [query, List.mem_map] at ha
+      have ha := hsub a ha
+      simp only [query, queryWith, preInvs, List.mem_map] at ha
       obtain ⟨⟨n, ψ⟩, hψ, rfl⟩ := ha
       rw [encode_correct ρ R.params pr.policy hpre rfl hnd ψ 0 pv ν hν hfresh]
       exact hinv ψ (List.mem_map.2 ⟨_, hψ, rfl⟩) ρν
-    · simp only [query, denote_every]
+    · simp only [query, queryWith, denote_every]
       intro g hg
       rw [encode_correct ρ R.params pr.policy hpre rfl hnd g 0 pv ν hν hfresh]
       rw [eval_congr _ _ g ρν ρ (fun y hy => hν y (hR.1 g hg y hy))]

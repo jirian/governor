@@ -92,45 +92,59 @@ def main (args : List String) : IO UInt32 := do
   let names := pr.policy.roles ++ pr.invariants.map (·.1) ++ pr.rules.map (·.name)
   if let some n := names.find? badName then
     IO.eprintln s!"error: name {n} contains |, \\ or :"; return 2
-  let pairs := pr.rules.flatMap fun R => pr.invariants.map fun (n, φ) => (R.name, n, query pr R φ)
-  let syms := pairs.foldl (fun acc (_, _, q) =>
-    acc.insertMany (symbols (Smt.and' (Smt.every q.assumptions id) (Smt.and' q.guard q.goalPost)))) ({} : Std.HashMap FSym Nat)
+  -- The shared parts of every query: the pre-state, the invariants encoded in
+  -- it, and their symbols. Each query below is `query pr R φ` (`VC.lean`),
+  -- built from these pieces so nothing is encoded twice.
+  let pre := preSym pr.editable
+  let preList := preInvs pr
+  let preEnc := preList.toArray
+  let preSyms := preEnc.map symbols
+  let invs := pr.invariants.toArray
+  let rules := pr.rules.toArray
+  let nInv := invs.size
+  let mut allSyms : Std.HashMap FSym Nat := preSyms.foldl (·.insertMany ·) {}
+  -- 1. Frame: the effects do not touch what the invariant reads.
+  -- 2. Sliced: only the invariants sharing a symbol with the guard or goal.
+  --    Unsat with a sublist of the assumptions is unsat with all of them.
+  -- 3. Full query, for the rest.
+  let mut status : Array String := Array.replicate (rules.size * nInv) "preserved"
+  let mut opens : Array (Nat × Query × List Smt × Bool) := #[]   -- pair index, query, slice, slice is all
+  for ri in [0:rules.size] do
+    let R := rules[ri]!
+    let guard := Smt.every R.rule.guard fun g => encode pr.policy pre 0 pv g
+    let post := applyAllS pre R.rule.effects
+    let guardSyms := symbols guard
+    for ii in [0:nInv] do
+      let goalPost := encode pr.policy post 0 pv invs[ii]!.2
+      let q : Query := { assumptions := preList, guard, goalPre := preEnc[ii]!, goalPost }
+      if q.framed then continue
+      let touched := guardSyms.insertMany (symbols goalPost)
+      allSyms := allSyms.insertMany touched
+      let keep := (List.range nInv).filter fun j =>
+        preSyms[j]!.toList.any fun (f, _) => touched.contains f
+      opens := opens.push (ri * nInv + ii, q, keep.map (preEnc[·]!), keep.length == nInv)
   let parts : FSym → List String
     | .d p | .m p => [p]
     | .rel => []
     | .g a b | .x a b => [a, b]
-  if let some (f, _) := syms.toList.find? (fun (f, _) => (parts f).any badName) then
+  if let some (f, _) := allSyms.toList.find? (fun (f, _) => (parts f).any badName) then
     IO.eprintln s!"error: symbol {f.name}: names must not contain |, \\ or :"; return 2
-  -- 1. Frame: the effects do not touch what the invariant reads.
-  -- 2. Sliced: only the invariants sharing a symbol with the guard or goal.
-  --    Unsat with fewer assumptions is unsat with all of them.
-  -- 3. Full query, for the rest.
-  let sliceOf (q : Query) : Smt → Bool :=
-    let touched := symbols (Smt.and' q.guard q.goalPost)
-    fun a => (symbols a).toList.any fun (f, _) => touched.contains f
-  let open_ := pairs.filter fun (_, _, q) => !q.framed
-  let sliced ← solve z3 (file ++ ".sliced.smt2") (open_.map fun (_, _, q) => q.formula (sliceOf q))
-  let results1 := (open_.zip sliced).map fun ((r, n, q), a) => ((r, n), (q, a))
-  let isFull (q : Query) := (q.assumptions.filter (sliceOf q)).length == q.assumptions.length
-  let again := results1.filter fun (_, (q, (a, _))) => a != "unsat" && !isFull q
-  let full ← solve z3 (file ++ ".full.smt2") (again.map fun (_, (q, _)) => q.formula)
-  let fullMap := (again.map (·.1)).zip full
-  let firstMap := results1.map fun (k, (_, a)) => (k, a)
-  let rules := pr.rules
-  let invs := pr.invariants
-  for (r, n, q) in pairs do
-    let status :=
-      if q.framed then "preserved"
-      else match fullMap.lookup (r, n) <|> firstMap.lookup (r, n) with
-        | some ("unsat", _) => "preserved"
-        | some ("sat", some M) =>
-          -- Certify: read the model as a state and check it with the semantics.
-          match rules.find? (·.name == r), invs.lookup n with
-          | some R, some φ =>
-            let σ := M.state pr.editable
-            if certify pr R φ σ M.person then "cti" else "unconfirmed"
-          | _, _ => "unconfirmed"
-        | some ("sat", none) => "unconfirmed"
-        | _ => "unknown"
-    IO.println s!"{r}\t{n}\t{status}"
+  let sliced ← solve z3 (file ++ ".sliced.smt2") (opens.toList.map fun (_, q, sub, _) => q.formulaOf sub)
+  let mut answers : Array (String × Option Model) := sliced.toArray
+  let againIdx := (List.range opens.size).filter fun k =>
+    answers[k]!.1 != "unsat" && !opens[k]!.2.2.2
+  let full ← solve z3 (file ++ ".full.smt2") (againIdx.map fun k => opens[k]!.2.1.formula)
+  for (k, a) in againIdx.zip full do answers := answers.set! k a
+  for k in [0:opens.size] do
+    let (idx, _, _, _) := opens[k]!
+    let R := rules[idx / nInv]!
+    let φ := invs[idx % nInv]!.2
+    status := status.set! idx <| match answers[k]! with
+      | ("unsat", _) => "preserved"
+      -- Certify: read the model as a state and check it with the semantics.
+      | ("sat", some M) => if certify pr R φ (M.state pr.editable) M.person then "cti" else "unconfirmed"
+      | ("sat", none) => "unconfirmed"
+      | _ => "unknown"
+  for idx in [0:status.size] do
+    IO.println s!"{rules[idx / nInv]!.name}\t{invs[idx % nInv]!.1}\t{status[idx]!}"
   return 0

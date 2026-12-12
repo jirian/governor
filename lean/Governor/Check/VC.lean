@@ -24,10 +24,14 @@ open Governor
 abbrev F := Formula String String
 abbrev E := Effect String String
 
+instance : Inhabited F := ⟨.tt⟩
+
 structure NamedRule where
   name : String
   params : List String
   rule : Rule String String
+
+instance : Inhabited NamedRule := ⟨{ name := "", params := [], rule := { guard := [], effects := [] } }⟩
 
 /-- Role grants that some rule or event edits: the only ones that are state. -/
 def editedGrants (rules : List NamedRule) : List (String × String) :=
@@ -175,19 +179,29 @@ structure Query where
   guard : Smt
   goalPre : Smt
   goalPost : Smt
+  deriving Inhabited
+
+/-- The invariants encoded in the pre-state: shared by every query. -/
+def preInvs (pr : Program) : List Smt :=
+  pr.invariants.map fun (_, ψ) => encode pr.policy (preSym pr.editable) 0 pv ψ
+
+/-- The query, given the shared pre-state invariants and `φ`'s pre-state
+encoding (so a driver can compute them once). -/
+def queryWith (pr : Program) (pre : List Smt) (R : NamedRule) (φ : F) (φpre : Smt) : Query :=
+  { assumptions := pre
+    guard := Smt.every R.rule.guard fun g => encode pr.policy (preSym pr.editable) 0 pv g
+    goalPre := φpre
+    goalPost := encode pr.policy (applyAllS (preSym pr.editable) R.rule.effects) 0 pv φ }
 
 def query (pr : Program) (R : NamedRule) (φ : F) : Query :=
-  let pre := preSym pr.editable
-  let post := applyAllS pre R.rule.effects
-  { assumptions := pr.invariants.map fun (_, ψ) => encode pr.policy pre 0 pv ψ
-    guard := Smt.every R.rule.guard fun g => encode pr.policy pre 0 pv g
-    goalPre := encode pr.policy pre 0 pv φ
-    goalPost := encode pr.policy post 0 pv φ }
+  queryWith pr (preInvs pr) R φ (encode pr.policy (preSym pr.editable) 0 pv φ)
 
-/-- The query with only the assumptions `keep` selects. Unsatisfiable with
-fewer assumptions means unsatisfiable with all of them. -/
-def Query.formula (q : Query) (keep : Smt → Bool := fun _ => true) : Smt :=
-  Smt.and' (Smt.every (q.assumptions.filter keep) id) (Smt.and' q.guard (Smt.not' q.goalPost))
+/-- The query with only the assumptions in `sub` (a sublist of all of them, so
+unsatisfiable with `sub` means unsatisfiable with all). -/
+def Query.formulaOf (q : Query) (sub : List Smt) : Smt :=
+  Smt.and' (Smt.every sub id) (Smt.and' q.guard (Smt.not' q.goalPost))
+
+def Query.formula (q : Query) : Smt := q.formulaOf q.assumptions
 
 /-- Frame: the effects leave `φ`'s encoding unchanged. Since `φ` is one of the
 invariants, the query then asserts `φ` and `¬ φ` and needs no solver. -/
