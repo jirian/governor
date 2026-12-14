@@ -47,6 +47,25 @@ structure Program where
   /-- Role grants that are state (`editedGrants` of the rules and events).
   Soundness holds for any list, as long as states only grant these. -/
   editable : List (String × String)
+  /-- For invariants compiled from a duty: the absences it must survive. -/
+  slack : List (String × Nat) := []
+
+/-! ## Resilience levels
+
+A duty with `resilient s` compiles to `at least k p. …` conditions. Events
+(which cannot be refused) may use up one level of resilience: the bound drops
+by one. In degraded mode, after `s - l` levels are used up, the bound is
+`k - (s - l)`. Other invariants never weaken. -/
+
+def atLevel (slack : Nat) (lvl : Option Nat) (φ : F) : F :=
+  match lvl, φ with
+  | some l, .atLeast k x b => if slack == 0 then φ else .atLeast (k - (slack - min l slack)) x b
+  | _, _ => φ
+
+def degradedF (slack : Nat) (φ : F) : F :=
+  match φ with
+  | .atLeast k x b => if slack > 0 then .atLeast (k - 1) x b else φ
+  | _ => φ
 
 def fv : F → List String
   | .has x _ | .inRole x _ | .xhas x _ _ => [x]
@@ -192,6 +211,11 @@ def queryWith (pr : Program) (pre : List Smt) (R : NamedRule) (φ : F) (φpre : 
     guard := Smt.every R.rule.guard fun g => encode pr.policy (preSym pr.editable) 0 pv g
     goalPre := φpre
     goalPost := encode pr.policy (applyAllS (preSym pr.editable) R.rule.effects) 0 pv φ }
+
+/-- The query for arbitrary assumed formulas `A` and goal. -/
+def queryFor (pr : Program) (A : List F) (R : NamedRule) (goal : F) : Query :=
+  queryWith pr (A.map fun ψ => encode pr.policy (preSym pr.editable) 0 pv ψ) R goal
+    (encode pr.policy (preSym pr.editable) 0 pv goal)
 
 def query (pr : Program) (R : NamedRule) (φ : F) : Query :=
   queryWith pr (preInvs pr) R φ (encode pr.policy (preSym pr.editable) 0 pv φ)

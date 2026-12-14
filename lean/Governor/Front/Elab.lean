@@ -545,6 +545,7 @@ def elaborate (ds : List Decl) : Ex Program := do
   let notWaiving (inv : String) := exceptions.toList.filterMap fun (n, w, _, _, _) =>
     if w.contains inv then none else some n
   let mut invariants : Array (String × F) := #[]
+  let mut slack : Array (String × Nat) := #[]
   for (n, f, line) in invs do
     invariants := invariants.push (n, ← toCore c line [] (miniscope (widen (notWaiving n) services f)))
   for d in duties do
@@ -552,6 +553,7 @@ def elaborate (ds : List Decl) : Ex Program := do
       throw s!"line {d.line}: duty '{d.name}' is per unit but no units exist"
     for u in (if d.perUnit then leaves.map some else [none]) do
       for (n, f) in ← dutyInvariants c U d u do
+        if d.resilient > 0 then slack := slack.push (n, d.resilient)
         invariants := invariants.push (n,
           ← toCore c d.line [] (miniscope (widen covering services (← ground U d.line [] f))))
   for (n, w, _, _, line) in exceptions do
@@ -601,7 +603,7 @@ def elaborate (ds : List Decl) : Ex Program := do
     invariants := invariants.push ("OneLineManager", ← toCore c 0 [] one)
     invariants := invariants.push ("NoManagementCycle", ← toCore c 0 [] (.quant "no" ["p"] (.above "p" "p")))
   return { policy, invariants := invariants.toList, rules := adminRules.toList,
-           events := events.toList, editable := editable.toList }
+           events := events.toList, editable := editable.toList, slack := slack.toList }
 
 def load (src : String) : Ex Program := do
   elaborate (← parse src)

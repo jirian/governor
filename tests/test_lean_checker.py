@@ -69,3 +69,30 @@ def test_lean_and_python_checkers_agree(path, tmp_path):
     # Python checker still has optimizations the Lean one has not proved).
     undecided = [k for k in python if lean[k] == "unknown" and python[k] != "unknown"]
     assert not undecided, undecided[:5]
+
+
+@pytest.mark.parametrize("path", POLICIES, ids=lambda p: p.name)
+def test_lean_events_and_degraded_mode_agree(path):
+    """Events (which may use up one level of a duty's resilience), admin rules
+    in degraded mode, and events from degraded states."""
+    from governor.symbolic import check_degraded, check_events, check_events_degraded
+    prog = load(path.read_text())
+    if not prog.events and not any(i.slack for i in prog.invariants):
+        pytest.skip("no events and no resilient duties")
+    res = subprocess.run([str(EXE), "--all", str(path), str(Z3 if Z3.exists() else "z3")],
+                         capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+    lean = {}
+    for line in res.stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) == 4:
+            lean[(parts[0], parts[1], parts[2])] = parts[3]
+    python = {("event", r.rule.name, r.invariant.name): r.status for r in check_events(prog)}
+    python |= {(f"degraded{lvl}", r.rule.name, r.invariant.name): r.status
+               for lvl, r in check_degraded(prog)}
+    python |= {(f"event-degraded{lvl}", r.rule.name, r.invariant.name): r.status
+               for lvl, r in check_events_degraded(prog)}
+    assert lean.keys() == python.keys()
+    disagree = {k: (python[k], lean[k]) for k in python
+                if "unknown" not in (python[k], lean[k]) and python[k] != lean[k]}
+    assert not disagree, list(disagree.items())[:5]

@@ -95,7 +95,7 @@ def program_json(prog: Program) -> dict:
         "editable": [[r, perm_name(p)] for r, p in prog.editable],
         "exceptions": list(prog.exceptions),
         "relations": prog.relations,
-        "invariants": [{"name": i.name, "formula": formula_json(i.formula, prog)}
+        "invariants": [{"name": i.name, "formula": formula_json(i.formula, prog), "slack": i.slack}
                        for i in prog.invariants],
         "rules": [rule_json(r, prog) for r in prog.rules],
         "events": [rule_json(r, prog) for r in prog.events],

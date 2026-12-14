@@ -560,14 +560,13 @@ theorem cti_sound (pr : Program) (R : NamedRule) (φ : F)
     σ.people.Nodup ∧ (∀ x ∈ R.params, ρ x ∈ σ.people) ∧
       Inv pr.policy (pr.invariants.map Prod.snd) σ ∧ R.rule.enabled pr.policy σ ρ ∧
       ∃ ρ', eval pr.policy (applyAll σ ρ R.rule.effects) ρ' φ = false := by
-  simp only [certify, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
+  simp only [certify, certifyWith, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
     List.contains_iff_mem, Bool.not_eq_true'] at h
   obtain ⟨⟨⟨⟨hnd, hpar⟩, hinv⟩, hguard⟩, hgoal⟩ := h
   refine ⟨hnd, hpar, ?_, hguard, ρ, hgoal⟩
   intro ψ hψ ρ'
-  obtain ⟨⟨n, ψ'⟩, hmem, rfl⟩ := List.mem_map.1 hψ
   rw [eval_congr _ _ _ ρ' ρ (by simp [hclosed _ hψ])]
-  exact hinv _ hmem
+  exact hinv _ hψ
 
 /-- States read from a model only grant editable pairs to roles. -/
 theorem model_state_grantsWF (M : Model) (E : List (String × String)) :
@@ -575,5 +574,124 @@ theorem model_state_grantsWF (M : Model) (E : List (String × String)) :
   intro r p h
   simp only [Model.state, Bool.and_eq_true, List.contains_iff_mem] at h
   exact h.1
+
+/-! ## Any assumptions, any goal
+
+The same argument with the assumed formulas and the goal as parameters. It
+covers events (assumptions: the invariants; goal: one weakened by a level of
+resilience) and degraded mode (both at a reduced level). -/
+
+/-- **Soundness of `preserved`, general form.** For closed assumptions `A` and
+a closed goal: if the checker reports `preserved` and a valid state satisfies
+`A` and the goal, the rule leaves the goal true. -/
+theorem query_sound (pr : Program) (R : NamedRule) (hR : R.WF) (A : List F) (goal : F)
+    (hclosed : ∀ ψ ∈ A, fv ψ = []) (hgc : fv goal = [])
+    (hverdict : (queryFor pr A R goal).framed = true ∨
+      ∃ sub, (∀ a ∈ sub, a ∈ (queryFor pr A R goal).assumptions) ∧
+        Unsat ((queryFor pr A R goal).formulaOf sub))
+    (σ : State String String String) (ρ : String → String) (hnd : σ.people.Nodup)
+    (hne : σ.people ≠ []) (hpar : ∀ x ∈ R.params, ρ x ∈ σ.people)
+    (hgw : GrantsWF pr.editable σ) (hA : ∀ ψ ∈ A, ∀ ρ, eval pr.policy σ ρ ψ = true)
+    (hpreGoal : ∀ ρ, eval pr.policy σ ρ goal = true)
+    (hen : R.rule.enabled pr.policy σ ρ) :
+    ∀ ρ', eval pr.policy (applyAll σ ρ R.rule.effects) ρ' goal = true := by
+  obtain ⟨d₀, hd₀⟩ := List.exists_mem_of_ne_nil _ hne
+  let dflt : Dom σ := ⟨d₀, hd₀⟩
+  let ν : V → Dom σ := fun
+    | .p x => if h : ρ x ∈ σ.people then ⟨ρ x, h⟩ else dflt
+    | .b _ => dflt
+  have hν : Agree ρ R.params ν := by
+    intro x hx; simp [ν, pv, hpar x hx]
+  have hfresh : ∀ y, Fresh 0 (pv y) := by intro y m hm; simp [pv] at hm
+  let ρν : String → String := fun y => (ν (pv y)).val
+  have hpre : Rep ρ R.params (σ := σ) (preSym pr.editable) σ := rep_pre ρ R.params pr.editable hgw
+  have hpost := rep_applyAll ρ R.params hpre R.rule.effects hR.2
+  have hpeople := applyAll_people σ ρ R.rule.effects
+  have hgoal : denote (model σ) ν (encode pr.policy (applyAllS (preSym pr.editable) R.rule.effects) 0 pv goal) ↔
+      eval pr.policy (applyAll σ ρ R.rule.effects) ρν goal = true :=
+    encode_correct ρ R.params pr.policy hpost hpeople hnd goal 0 pv ν hν hfresh
+  have hgoalPre : denote (model σ) ν (encode pr.policy (preSym pr.editable) 0 pv goal) ↔
+      eval pr.policy σ ρν goal = true :=
+    encode_correct ρ R.params pr.policy hpre rfl hnd goal 0 pv ν hν hfresh
+  have closed_env : ∀ ρ₁ ρ₂, eval pr.policy (applyAll σ ρ R.rule.effects) ρ₁ goal =
+      eval pr.policy (applyAll σ ρ R.rule.effects) ρ₂ goal :=
+    fun ρ₁ ρ₂ => eval_congr _ _ goal ρ₁ ρ₂ (by simp [hgc])
+  intro ρ'
+  rw [closed_env ρ' ρν]
+  rcases hverdict with hframe | ⟨sub, hsub, hunsat⟩
+  · have : encode pr.policy (preSym pr.editable) 0 pv goal =
+        encode pr.policy (applyAllS (preSym pr.editable) R.rule.effects) 0 pv goal :=
+      by have h := hframe
+         simp only [Query.framed, queryFor, queryWith] at h
+         exact of_decide_eq_true h
+    rw [← hgoal, ← this, hgoalPre]
+    exact hpreGoal ρν
+  · by_contra hbad
+    apply hunsat (Dom σ) (model σ) ν ⟨dflt⟩
+    simp only [Query.formulaOf, queryFor, queryWith, denote_and', denote_every, denote_not', hgoal,
+      hbad, id]
+    refine ⟨?_, ?_, by simp⟩
+    · intro a ha
+      have ha := hsub a ha
+      simp only [queryFor, queryWith, List.mem_map] at ha
+      obtain ⟨ψ, hψ, rfl⟩ := ha
+      rw [encode_correct ρ R.params pr.policy hpre rfl hnd ψ 0 pv ν hν hfresh]
+      exact hA ψ hψ ρν
+    · intro g hg
+      rw [encode_correct ρ R.params pr.policy hpre rfl hnd g 0 pv ν hν hfresh]
+      rw [eval_congr _ _ g ρν ρ (fun y hy => hν y (hR.1 g hg y hy))]
+      exact hen g hg
+
+/-- Lowering a lower bound keeps it true. -/
+theorem eval_atLeast_mono (P : Policy String String) (τ : State String String String)
+    (ρ : String → String) {k k' : Nat} (hk : k' ≤ k) (x : String) (b : F)
+    (h : eval P τ ρ (.atLeast k x b) = true) : eval P τ ρ (.atLeast k' x b) = true := by
+  simp only [eval, decide_eq_true_eq] at h ⊢; omega
+
+/-- An event's goal follows from the invariant in the pre-state. -/
+theorem eval_degraded (P : Policy String String) (τ : State String String String)
+    (ρ : String → String) (s : Nat) (φ : F) (h : eval P τ ρ φ = true) :
+    eval P τ ρ (degradedF s φ) = true := by
+  unfold degradedF
+  split
+  · split
+    · exact eval_atLeast_mono P τ ρ (by omega) _ _ h
+    · exact h
+  · exact h
+
+/-- A lower resilience level is weaker. -/
+theorem eval_atLevel_mono (P : Policy String String) (τ : State String String String)
+    (ρ : String → String) (s l l' : Nat) (hl : l' ≤ l) (φ : F)
+    (h : eval P τ ρ (atLevel s (some l) φ) = true) : eval P τ ρ (atLevel s (some l') φ) = true := by
+  unfold atLevel at h ⊢
+  split at h
+  · rename_i k x b heq
+    cases heq
+    split
+    · simpa [*] using h
+    · split at h
+      · simp_all
+      · exact eval_atLeast_mono P τ ρ (by omega) _ _ h
+  · rename_i hn
+    split
+    · rename_i k x b heq
+      cases heq
+      exact (hn l k x b rfl rfl).elim
+    · exact h
+
+/-- **Soundness of `cti`, general form**, for any assumptions. -/
+theorem certifyWith_sound (pr : Program) (A : List F) (R : NamedRule) (φ : F)
+    (hclosed : ∀ ψ ∈ A, fv ψ = [])
+    (σ : State String String String) (ρ : String → String) (h : certifyWith pr A R φ σ ρ = true) :
+    σ.people.Nodup ∧ (∀ x ∈ R.params, ρ x ∈ σ.people) ∧
+      (∀ ψ ∈ A, ∀ ρ', eval pr.policy σ ρ' ψ = true) ∧ R.rule.enabled pr.policy σ ρ ∧
+      ∃ ρ', eval pr.policy (applyAll σ ρ R.rule.effects) ρ' φ = false := by
+  simp only [certifyWith, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true,
+    List.contains_iff_mem, Bool.not_eq_true'] at h
+  obtain ⟨⟨⟨⟨hnd, hpar⟩, hinv⟩, hguard⟩, hgoal⟩ := h
+  refine ⟨hnd, hpar, ?_, hguard, ρ, hgoal⟩
+  intro ψ hψ ρ'
+  rw [eval_congr _ _ _ ρ' ρ (by simp [hclosed _ hψ])]
+  exact hinv _ hψ
 
 end Governor.Check

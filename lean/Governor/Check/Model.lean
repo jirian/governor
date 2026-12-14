@@ -149,13 +149,17 @@ def Model.state (M : Model) (editable : List (String × String)) : State String 
 /-- `σ, ρ` is a counterexample to rule `R` preserving `φ`: a valid state (people
 listed once, parameters among them, every invariant true) where `R`'s guard
 holds and `φ` fails afterwards. Decided with the semantics itself. -/
-def certify (pr : Program) (R : NamedRule) (φ : F) (σ : State String String String)
-    (ρ : String → String) : Bool :=
+def certifyWith (pr : Program) (assume : List F) (R : NamedRule) (φ : F)
+    (σ : State String String String) (ρ : String → String) : Bool :=
   let P := pr.policy
   decide σ.people.Nodup &&
   R.params.all (fun x => σ.people.contains (ρ x)) &&
-  pr.invariants.all (fun (_, ψ) => eval P σ ρ ψ) &&
+  assume.all (fun ψ => eval P σ ρ ψ) &&
   R.rule.guard.all (fun g => eval P σ ρ g) &&
   !(eval P (applyAll σ ρ R.rule.effects) ρ φ)
+
+def certify (pr : Program) (R : NamedRule) (φ : F) (σ : State String String String)
+    (ρ : String → String) : Bool :=
+  certifyWith pr (pr.invariants.map Prod.snd) R φ σ ρ
 
 end Governor.Check

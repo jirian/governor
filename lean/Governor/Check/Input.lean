@@ -101,8 +101,17 @@ def parseRule (j : Json) : Except String NamedRule := do
 def parseProgram (j : Json) : Except String Program := do
   let rules ← (← optArr j "rules").toList.mapM parseRule
   let events ← (← optArr j "events").toList.mapM parseRule
+  let invs ← (← (← j.getObjVal? "invariants").getArr?).toList.mapM pure
+  let slack ← invs.filterMapM fun i => do
+    match i.getObjVal? "slack" with
+    | .ok v => do
+      let k ← v.getNat?
+      let n ← str (← i.getObjVal? "name")
+      pure (if k > 0 then some (n, k) else none)
+    | .error _ => pure none
   return { policy := ← parsePolicy j
            editable := editedGrants (rules ++ events)
+           slack
            invariants := ← (← (← j.getObjVal? "invariants").getArr?).toList.mapM fun i => do
              pure ((← str (← i.getObjVal? "name")), (← parseFormula (← i.getObjVal? "formula")))
            rules, events }

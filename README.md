@@ -80,8 +80,14 @@ governor export examples/payments.acc > core.json    # the Python front end, for
   is not trusted, because a misread model just fails the check and the pair is reported
   `unconfirmed`.
 
-Still Python only: the sanity checks and lints, events, degraded mode, snapshot search,
-`diff`, and the symmetry and model-completion optimizations.
+- `governor-check --all` also checks events (which may use up one level of a duty's
+  resilience), admin rules in degraded mode, and events from degraded states. These are
+  covered by the general theorems `query_sound` and `certifyWith_sound`, for any assumed
+  formulas and goal, with the level weakenings `atLevel` and `degradedF`.
+
+Still Python only: the sanity checks and lints, snapshot search, `diff`, and the symmetry
+and model-completion optimizations. Symmetry is why the 18-branch bank takes 252 s in Lean
+against 27 s in Python; both give the same 1,038,996 verdicts.
 
 `tests/test_lean_checker.py` compares verdicts on every example and five case studies, in
 three ways: the Lean front end, the Python front end, and the Python checker. They agree on
@@ -327,8 +333,8 @@ admin rule grant_approve(actor, p) {
 - A proof of the compression cutoff. It is a standard argument for monadic logic with counting,
   but it is not yet written down.
 - Importers for Entra ID, AWS IAM, SailPoint and SAP GRC data.
-- The rest of the checker in Lean: sanity checks and lints, events, degraded mode, snapshot
-  search and `diff`, then symmetry reduction with a proof.
+- The rest of the checker in Lean: sanity checks and lints, snapshot search and `diff`, then
+  symmetry reduction with a proof.
 
 ## Licence
 
