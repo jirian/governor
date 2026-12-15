@@ -603,7 +603,9 @@ def elaborate (ds : List Decl) : Ex Program := do
     invariants := invariants.push ("OneLineManager", ← toCore c 0 [] one)
     invariants := invariants.push ("NoManagementCycle", ← toCore c 0 [] (.quant "no" ["p"] (.above "p" "p")))
   return { policy, invariants := invariants.toList, rules := adminRules.toList,
-           events := events.toList, editable := editable.toList, slack := slack.toList }
+           events := events.toList, editable := editable.toList, slack := slack.toList,
+           initialGrants := editable.toList.filter fun (r, p) =>
+             (grants.getD r []).any (permName · == p) }
 
 def load (src : String) : Ex Program := do
   elaborate (← parse src)

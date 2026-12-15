@@ -96,3 +96,29 @@ def test_lean_events_and_degraded_mode_agree(path):
     disagree = {k: (python[k], lean[k]) for k in python
                 if "unknown" not in (python[k], lean[k]) and python[k] != lean[k]}
     assert not disagree, list(disagree.items())[:5]
+
+
+@pytest.mark.parametrize("path", POLICIES, ids=lambda p: p.name)
+def test_lean_sanity_checks_agree(path):
+    """Satisfiability, rules that can fire, self-grants and the role lint."""
+    from governor.model import self_conflicting_roles
+    from governor.symbolic import Encoder
+    prog = load(path.read_text())
+    res = subprocess.run([str(EXE), "--sanity", str(path), str(Z3 if Z3.exists() else "z3")],
+                         capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+    lines = [l.split("\t") for l in res.stdout.splitlines()]
+    enc = Encoder(prog)
+    sat, core = enc.invariants_satisfiable()
+    lean_sat = next(l for l in lines if l[0] == "satisfiable")
+    assert lean_sat[1] == sat or "unknown" in (lean_sat[1], sat)
+    assert bool(lean_sat[2]) == bool(core)          # cores need not be the same set
+    if sat != "sat":
+        return                                      # every other check is vacuous
+    fire = {l[1]: l[2] for l in lines if l[0] == "fire"}
+    python_fire = {r.name: enc.rule_can_fire(r) for r in prog.rules}
+    assert {k: v for k, v in fire.items() if "unknown" not in (v, python_fire[k])} == \
+        {k: v for k, v in python_fire.items() if "unknown" not in (v, fire[k])}
+    assert {(l[1], l[2], l[3]) for l in lines if l[0] == "self"} == \
+        {(r.name, q, s) for r in prog.rules for q, s in enc.self_changes(r)}
+    assert {(l[1], l[2]) for l in lines if l[0] == "role"} == set(self_conflicting_roles(prog))

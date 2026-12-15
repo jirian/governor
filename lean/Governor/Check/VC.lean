@@ -49,6 +49,8 @@ structure Program where
   editable : List (String × String)
   /-- For invariants compiled from a duty: the absences it must survive. -/
   slack : List (String × Nat) := []
+  /-- Editable grants the policy declares (in force initially). -/
+  initialGrants : List (String × String) := []
 
 /-! ## Resilience levels
 
@@ -61,6 +63,16 @@ def atLevel (slack : Nat) (lvl : Option Nat) (φ : F) : F :=
   match lvl, φ with
   | some l, .atLeast k x b => if slack == 0 then φ else .atLeast (k - (slack - min l slack)) x b
   | _, _ => φ
+
+/-- Is `φ` universal (true of a state unless some person breaks it)? Used by
+the role lint, which only applies to such invariants. -/
+def universal : F → Bool → Option Bool
+  | .all _ _, pos => some pos
+  | .ex _ _, pos => some !pos
+  | .not φ, pos => universal φ !pos
+  | .atLeast k _ _, pos => if k == 0 then none else some !pos
+  | .atMost _ _ _, pos => some pos
+  | _, _ => none
 
 def degradedF (slack : Nat) (φ : F) : F :=
   match φ with

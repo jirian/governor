@@ -85,7 +85,11 @@ governor export examples/payments.acc > core.json    # the Python front end, for
   covered by the general theorems `query_sound` and `certifyWith_sound`, for any assumed
   formulas and goal, with the level weakenings `atLevel` and `degradedF`.
 
-Still Python only: the sanity checks and lints, snapshot search, `diff`, and the symmetry
+- `governor-check --sanity`: whether the invariants are jointly satisfiable (with an unsat
+  core), which rules can fire, which let the actor grant to themselves, and which roles
+  break an invariant on their own. Every `sat` answer is certified on the model's state.
+
+Still Python only: the fragment report, snapshot search, `diff`, and the symmetry
 and model-completion optimizations. Symmetry is why the 18-branch bank takes 252 s in Lean
 against 27 s in Python; both give the same 1,038,996 verdicts.
 
@@ -333,7 +337,7 @@ admin rule grant_approve(actor, p) {
 - A proof of the compression cutoff. It is a standard argument for monadic logic with counting,
   but it is not yet written down.
 - Importers for Entra ID, AWS IAM, SailPoint and SAP GRC data.
-- The rest of the checker in Lean: sanity checks and lints, snapshot search and `diff`, then
+- The rest of the checker in Lean: the fragment report, snapshot search and `diff`, then
   symmetry reduction with a proof.
 
 ## Licence

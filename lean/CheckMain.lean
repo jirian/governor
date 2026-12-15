@@ -140,9 +140,125 @@ def symbolsOk (pr : Program) : Option String := Id.run do
       | _ => pure ()
   return (syms.toList.find? (fun (f, _) => (parts f).any badName)).map (·.1.name)
 
+/-- Is there a valid state at all? With an unsatisfiable core of invariants
+when not. `sat` is certified on the model's state. -/
+def satisfiable (pr : Program) (z3 file : String) : IO (String × List String) := do
+  let pre := preSym pr.editable
+  let terms := pr.invariants.map fun (n, ψ) => (n, encode pr.policy pre 0 pv ψ)
+  let ((), (fs, _)) := (terms.forM fun (_, t) => collect [] t).run ({}, [])
+  let mut out := #["(set-option :produce-models true)", "(set-option :produce-unsat-cores true)",
+                   "(set-logic ALL)", "(declare-sort Person 0)"]
+  for (f, k) in fs.toList do out := out.push (declareFun f k)
+  let mut i := 0
+  for (_, t) in terms do
+    out := out.push s!"(assert (! {t.toSmtLib} :named |inv!{i}|))"; i := i + 1
+  out := out.push "(check-sat)"
+  out := out.push "(get-model)"
+  out := out.push "(get-unsat-core)"
+  IO.FS.writeFile (file ++ ".sat.smt2") ("\n".intercalate out.toList ++ "\n")
+  let res ← IO.Process.output { cmd := z3, args := #["-t:10000", file ++ ".sat.smt2"] }
+  match Sexp.parseAll res.stdout with
+  | .atom "sat" :: m@(.list _) :: _ =>
+    let M := Model.ofSexp m
+    return (if certifySat pr (M.state pr.editable) then "sat" else "unconfirmed", [])
+  | .atom "unsat" :: _ :: .list core :: _ =>
+    let names := core.filterMap fun
+      | .atom a => (a.drop 4).toString.toNat?.bind fun k => (pr.invariants[k]?.map (·.1))
+      | _ => none
+    return ("unsat", names)
+  | .atom a :: _ => return (a, [])
+  | _ => return ("unknown", [])
+
+/-- Can `R` fire in some valid state (with `extra` equalities between its
+parameters)? Sliced first; `sat` must be certified on the model's state, else
+the full query decides. -/
+def enabledSomewhere (pr : Program) (z3 file : String)
+    (asks : Array (NamedRule × List (String × String))) : IO (Array String) := do
+  let pre := preSym pr.editable
+  let preList := pr.invariants.map fun (_, ψ) => encode pr.policy pre 0 pv ψ
+  let preEnc := preList.toArray
+  let preSyms := preEnc.map symbols
+  let body (R : NamedRule) (eqs : List (String × String)) : Smt :=
+    Smt.and' (Smt.every R.rule.guard fun g => encode pr.policy pre 0 pv g)
+      (Smt.every eqs fun (a, b) => .eq (pv a) (pv b))
+  let sliceOf (t : Smt) : List Smt :=
+    let touched := symbols t
+    (List.range preEnc.size).filter (fun j => preSyms[j]!.toList.any fun (f, _) => touched.contains f)
+      |>.map (preEnc[·]!)
+  let ok (R : NamedRule) (eqs : List (String × String)) : Option Model → Bool
+    | some M => certifyEnabled pr R (M.state pr.editable) M.person &&
+        eqs.all fun (a, b) => M.person a == M.person b
+    | none => false
+  let first ← solve z3 (file ++ ".fire.smt2") (asks.toList.map fun (R, eqs) =>
+    let t := body R eqs
+    Smt.and' (Smt.every (sliceOf t) id) t)
+  let mut res : Array String := #[]
+  let mut again : Array Nat := #[]
+  for k in [0:asks.size] do
+    let (R, eqs) := asks[k]!
+    match first[k]! with
+    | ("unsat", _) => res := res.push "unsat"
+    | ("sat", m) =>
+      if ok R eqs m then
+        res := res.push "sat"
+      else
+        res := res.push "?"
+        again := again.push k
+    | _ =>
+      res := res.push "?"
+      again := again.push k
+  let full ← solve z3 (file ++ ".fire-full.smt2") (again.toList.map fun k =>
+    let (R, eqs) := asks[k]!
+    Smt.and' (Smt.every preList id) (body R eqs))
+  let dbg := (← IO.getEnv "GOVERNOR_DEBUG").isSome
+  for (k, a) in again.toList.zip full do
+    let (R, eqs) := asks[k]!
+    if dbg then
+      IO.eprintln s!"full {k} {R.name} {eqs} {a.1} ok={ok R eqs a.2} people={(a.2.map (·.elems)).getD []}"
+      if let some M := a.2 then
+        IO.eprintln s!"  params {R.params.map M.person} inv {pr.invariants.map fun (_, ψ) => eval pr.policy (M.state pr.editable) M.person ψ}"
+    res := res.set! k <| match a with
+      | ("unsat", _) => "unsat"
+      | ("sat", m) => if ok R eqs m then "sat" else "unconfirmed"
+      | _ => "unknown"
+  return res
+
+def sanity (pr : Program) (z3 file : String) : IO Unit := do
+  let (sat, core) ← satisfiable pr z3 file
+  IO.println s!"satisfiable\t{sat}\t{",".intercalate core}"
+  let rules := pr.rules.toArray
+  -- Rules that can never fire, and rules that let the actor grant to themselves.
+  let mut asks : Array (NamedRule × List (String × String)) := rules.map (·, [])
+  let mut selfAsks : Array (String × String × String) := #[]
+  for R in rules do
+    let adds := (R.rule.effects.filterMap fun
+      | .gains x _ | .joins x _ | .reports x _ | .xgains x _ _ => some x
+      | _ => none).eraseDups
+    let managers := R.rule.effects.filterMap fun | .reports _ m => some m | _ => none
+    for sv in adds do
+      for q in R.params do
+        if q != sv && !managers.contains q then
+          asks := asks.push (R, [(q, sv)]); selfAsks := selfAsks.push (R.name, q, sv)
+  let res ← enabledSomewhere pr z3 file asks
+  for k in [0:rules.size] do
+    IO.println s!"fire\t{rules[k]!.name}\t{res[k]!}"
+  for k in [0:selfAsks.size] do
+    let (r, q, sv) := selfAsks[k]!
+    if res[rules.size + k]! == "sat" then IO.println s!"self\t{r}\t{q}\t{sv}"
+  -- Roles that break a universal invariant on their own: decided concretely.
+  for r in pr.policy.roles do
+    if r.startsWith "@" then continue
+    let σ : State String String String := {
+      people := ["x"], direct := fun _ _ => false, member := fun _ s => s == r
+      rgrant := fun a p => pr.initialGrants.contains (a, p) }
+    for (n, φ) in pr.invariants do
+      if universal φ true == some true && !eval pr.policy σ (fun _ => "x") φ then
+        IO.println s!"role\t{r}\t{n}"
+
 def main (argv : List String) : IO UInt32 := do
   let all := argv.contains "--all"
-  let args := argv.filter (· != "--all")
+  let sanityOnly := argv.contains "--sanity"
+  let args := argv.filter fun a => a != "--all" && a != "--sanity"
   let some file := args.head? | IO.eprintln "usage: governor-check [--all] policy.acc|program.json [z3]"; return 2
   let z3 ← match args[1]? with
     | some p => pure p
@@ -164,6 +280,7 @@ def main (argv : List String) : IO UInt32 := do
     IO.eprintln s!"error: name {n} contains |, \\ or :"; return 2
   if let some n := symbolsOk pr then
     IO.eprintln s!"error: symbol {n}: names must not contain |, \\ or :"; return 2
+  if sanityOnly then sanity pr z3 file; return 0
   let invs := pr.invariants.toArray
   let A := pr.invariants.map Prod.snd
   let slackOf (n : String) := (pr.slack.lookup n).getD 0

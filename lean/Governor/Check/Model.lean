@@ -130,9 +130,11 @@ def Model.pred (M : Model) (f : FSym) (args : List String) : Bool :=
   | some (_, ps, body) => M.eval (ps.zip (args.map Val.e)) body == .b true
   | none => false
 
+/-- The person the model gives parameter `x`; a parameter the query does not
+constrain is absent from the model and may be anyone, so take the first. -/
 def Model.person (M : Model) (x : String) : String :=
   match M.eval [] (.atom (pv x).name) with
-  | .e a => a
+  | .e a => if M.elems.contains a then a else M.elems.headD ""
   | _ => M.elems.headD ""
 
 /-- The concrete state a model describes. Only editable role grants are read. -/
@@ -157,6 +159,21 @@ def certifyWith (pr : Program) (assume : List F) (R : NamedRule) (φ : F)
   assume.all (fun ψ => eval P σ ρ ψ) &&
   R.rule.guard.all (fun g => eval P σ ρ g) &&
   !(eval P (applyAll σ ρ R.rule.effects) ρ φ)
+
+/-- `σ, ρ` is a valid state (people listed once, parameters among them,
+every invariant true) where `R`'s guard holds and `extra` holds of `ρ`. Decides
+the `sat` answers of the sanity checks. -/
+def certifyEnabled (pr : Program) (R : NamedRule) (σ : State String String String)
+    (ρ : String → String) : Bool :=
+  decide σ.people.Nodup &&
+  R.params.all (fun x => σ.people.contains (ρ x)) &&
+  pr.invariants.all (fun (_, ψ) => eval pr.policy σ ρ ψ) &&
+  R.rule.guard.all (fun g => eval pr.policy σ ρ g)
+
+/-- A valid state: every invariant true. -/
+def certifySat (pr : Program) (σ : State String String String) : Bool :=
+  decide σ.people.Nodup && !σ.people.isEmpty &&
+  pr.invariants.all (fun (_, ψ) => eval pr.policy σ (fun _ => σ.people.headD "") ψ)
 
 def certify (pr : Program) (R : NamedRule) (φ : F) (σ : State String String String)
     (ρ : String → String) : Bool :=
