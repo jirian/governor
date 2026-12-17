@@ -1,26 +1,94 @@
 # Governor
 
-A policy language for access control in banks: roles, permissions, the admin rules that change
-who holds them, invariants (separation of duty, counting), duties that must stay staffed despite
-absences, events and exceptions. Research prototype; the checker is being moved into Lean (see
-below).
+Governor is a research prototype for modeling and checking identity and access management (IAM)
+policies. It describes not only who can access a service, but also who may change that access,
+what must remain true, and what happens when people leave or other events occur. It is aimed at
+questions such as: **can an administrator give one person both payment initiation and approval,
+or leave a critical task without enough qualified people?**
 
-Governor is an IAM modeling language in which admin rules are part of the program. Each rule is checked to
-preserve every invariant from **every** valid state, so the invariants hold under any sequence of
-admin actions.
+The checker uses Z3 to examine rules against possible valid organizations, rather than only
+checking the people in a supplied snapshot. A failing check includes a counterexample: a valid
+state and an action that breaks an invariant. With a snapshot, Governor also searches for a
+short sequence of administrative actions that reaches a violation. The core semantics and parts
+of the checker are mechanized in Lean. This is a research prototype, not a production IAM system.
 
-```
-uv sync                                    # Python 3.11+, installs z3-solver and lark
+## Getting started
+
+You need Python 3.11 or newer and [uv](https://docs.astral.sh/uv/). From this directory
+(`prototype/`), install the dependencies and run the payments example:
+
+```sh
+uv sync
 uv run governor check examples/payments.acc --snapshot examples/payments_snapshot.json
-uv run governor diff examples/payments.acc examples/payments_v2.acc   # what a change newly allows
-uv run pytest
-uv run python -u scripts/scale.py 1 10 40 80
 ```
 
-The case studies in `studies/` use third-party data that this repository does not
-redistribute. `scripts/fetch_datasets.sh` downloads it into `datasets/`. Then
-`scripts/sap_sod.py` and `scripts/arbac_bench.py` regenerate `examples/sap/` and
-`examples/arbac/`. Without the data, the tests that need it are skipped.
+The example intentionally contains problems, so the check reports findings and exits with status
+1. For example, `PaymentManager` inherits the clerk's initiation permission as well as approval;
+promoting a person to that role can therefore violate the `FourEyes` invariant. The report shows
+the counterexample and, when found, a path from the supplied snapshot. A check that reports no
+problems exits with status 0.
+
+Other useful commands, also run from `prototype/`:
+
+```sh
+uv run governor check examples/payments.acc                         # symbolic checks only
+uv run governor check examples/payments.acc --snapshot examples/payments_snapshot.json --depth 2
+uv run governor diff examples/payments.acc examples/payments_v2.acc  # compare policy versions
+uv run governor export examples/payments.acc > core.json           # export the elaborated core
+uv run governor --help
+uv run pytest
+```
+
+`--depth` bounds the snapshot search (default: 3 administrative steps). A violation not found
+within that bound is not a proof that it is unreachable. `diff` exits with status 1 when it
+finds regressions. Some tests require optional datasets or a built Lean checker.
+
+## Reading a policy
+
+Policies use `.acc` files. In the payments example, a service defines permissions, roles group
+those permissions, invariants express required properties, and admin rules define allowed changes:
+
+```text
+service Payments { levels: initiate, approve, release }
+role PaymentClerk grants Payments.initiate
+invariant FourEyes: no p. p has Payments.initiate and p has Payments.approve
+
+admin rule grant_initiate(actor, p) {
+  requires actor in PaymentsOwner
+  requires not p has Payments.approve
+  effect p gains Payments.initiate
+}
+```
+
+This excerpt omits the declaration of `PaymentsOwner`; see the complete
+[`examples/payments.acc`](examples/payments.acc). A snapshot is JSON describing people and their
+roles or direct permissions; see [`examples/payments_snapshot.json`](examples/payments_snapshot.json).
+Permissions obtained through inherited roles count as effective access too.
+
+The report distinguishes **preserved** checks, counterexamples to induction (a rule can break an
+invariant from some valid state), and **unknown** solver results. The sanity checks also flag
+inconsistent invariants, rules that cannot fire, self-grants, and roles that violate an invariant
+on their own. Snapshot results describe reachability only within the chosen search depth.
+
+## Where to look next
+
+- [`examples/`](examples/): policies and snapshots, including duties, exceptions, reporting lines,
+  scoped permissions, and role edits. The language overview below explains these features.
+- [`src/governor/`](src/governor/): Python parser, model, symbolic and concrete checkers, and CLI.
+- [`lean/`](lean/): formal semantics, proofs, and the Lean checker described below.
+- [`docs/formal-core.md`](docs/formal-core.md): details of the formal core.
+- [`tests/`](tests/): Python tests and comparisons with the Lean implementation.
+- [`studies/`](studies/): case studies and benchmark descriptions. Some use third-party data;
+  `scripts/fetch_datasets.sh` downloads it into `datasets/`, and `scripts/sap_sod.py` and
+  `scripts/arbac_bench.py` regenerate the corresponding examples. Data-dependent tests are skipped
+  when the data is absent.
+- [`../paper/`](../paper/): the accompanying research paper source.
+
+The guarantees have limits: snapshot search is bounded, the solver may return `unknown`, and
+some language constructs fall outside the guaranteed decidable fragment. Exceptions use abstract
+time, reporting-line ancestry has bounded depth, and transaction-specific approval is outside the
+model. The Lean checker has a smaller feature set than the Python CLI and relies on a trusted
+solver and front end, as detailed below.
 
 ## Lean mechanization (`lean/`)
 
@@ -332,7 +400,7 @@ admin rule grant_approve(actor, p) {
 
 - Compression for snapshots with reporting lines. One option is to group people by profile and
   by their position in the hierarchy, up to the `is above` depth.
-- Admin rules that change the rules or roles themselves.
+- Admin rules that change the administrative rules themselves.
 - A non-EPR fallback: bounded or CHC-based checks for flagged constructs.
 - A proof of the compression cutoff. It is a standard argument for monadic logic with counting,
   but it is not yet written down.
