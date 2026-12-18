@@ -43,6 +43,30 @@ uv run pytest
 within that bound is not a proof that it is unreachable. `diff` exits with status 1 when it
 finds regressions. Some tests require optional datasets or a built Lean checker.
 
+## Reading the report
+
+The payments command above produces a matrix of admin rules against invariants, followed by
+explanations. This is an abbreviated excerpt; the full output also shows the states and other
+findings:
+
+```text
+Admin rules × invariants  (inductive, all states; ...)
+                   FourEyes  FullControl  Coverage  OwnersDontOperate
+  grant_initiate      ✓           ✓          ✓              ✓
+  promote_manager     ✗           ✗          ✓              ✗
+
+✗ promote_manager can break FourEyes
+  ...
+  → REAL: from the snapshot, 1 step(s) ending with promote_manager break it
+```
+
+A `✓` means the checker established that the rule preserves that invariant from every valid
+state. A `✗` identifies a counterexample: a state satisfying the invariants in which the rule
+can break the named invariant. `REAL` means the snapshot search also found a sequence reaching
+that kind of violation; the report prints the sequence. A `?` means the solver could not decide.
+A counterexample without a path within the search depth may be unreachable from the snapshot,
+or may require more steps; it does not by itself establish a reachable violation.
+
 ## Reading a policy
 
 Policies use `.acc` files. In the payments example, a service defines permissions, roles group
@@ -69,6 +93,71 @@ The report distinguishes **preserved** checks, counterexamples to induction (a r
 invariant from some valid state), and **unknown** solver results. The sanity checks also flag
 inconsistent invariants, rules that cannot fire, self-grants, and roles that violate an invariant
 on their own. Snapshot results describe reachability only within the chosen search depth.
+
+## Snapshot format
+
+A snapshot supplies a finite starting organization for `check --snapshot`. The top-level
+`people` object maps each person's name to an object; an empty object represents a person with no
+listed access. For example, this is a subset of the payments snapshot:
+
+```json
+{
+  "people": {
+    "dana":  { "roles": ["PaymentsOwner"] },
+    "alice": { "roles": ["PaymentClerk"] },
+    "bob":   { "direct": ["Payments.approve"] }
+  }
+}
+```
+
+Each person can also have these fields, when the policy declares the corresponding names:
+
+- `roles`: role names; scoped roles use a suffix such as `Approver@Zurich`.
+- `direct`: permissions granted directly, as `Service.level`.
+- `unit`: the name of the person's organizational unit.
+- `manager`: the name of another person listed in `people`.
+- `exceptions`: an object mapping exception kinds to lists of permissions, for example
+  `"exceptions": {"Emergency": ["Payments.approve"]}`.
+
+Fields may be omitted. Roles, permissions, units, and exception kinds must exist in the policy;
+manager names must exist in the snapshot. Role grants start as declared in the policy. See
+[`scoped_snapshot.json`](examples/scoped_snapshot.json),
+[`reporting_snapshot.json`](examples/reporting_snapshot.json), and
+[`exceptions_snapshot.json`](examples/exceptions_snapshot.json) for complete examples.
+
+## Examples to try
+
+- [`payments.acc`](examples/payments.acc): a small policy with separation of duty and
+  administrative rules. Pair it with `payments_snapshot.json`.
+- [`payment_run.acc`](examples/payment_run.acc): a duty that requires enough people to perform
+  different steps, even with an absence.
+- [`exceptions.acc`](examples/exceptions.acc): emergency access and its expiry.
+- [`scoped.acc`](examples/scoped.acc): roles and permissions scoped to organizational units.
+- [`role_edits.acc`](examples/role_edits.acc): changes to the permissions a role grants.
+
+Each has a corresponding `_snapshot.json` file. Pass it with `--snapshot` to check the starting
+organization and search for reachable violations.
+
+## What is verified
+
+The Python CLI uses Z3 for symbolic checks and a concrete evaluator to check counterexamples.
+Its snapshot search is bounded by `--depth`. A successful inductive check concerns all valid
+states in the modeled semantics; it depends on the implementation and solver working correctly.
+
+The Lean development formalizes the core semantics and proves results about it. Its separate
+`governor-check` executable implements and proves soundness properties of the checker core;
+the solver's `unsat` result, SMT-LIB printing, and the front end remain in its trusted base.
+The Python CLI and Lean checker have different features. The
+[Lean checker section](#the-lean-checker-in-progress) below describes their coverage and limits.
+
+## Development
+
+Run `uv sync` and `uv run pytest` from `prototype/`. Add small policies and matching snapshots to
+`examples/`, and add behavioral tests to `tests/test_governor.py` as appropriate. Tests involving
+third-party datasets are skipped when those datasets are absent. The Lean comparison tests are
+skipped unless the corresponding Lean executables have been built; see the Lean build instructions
+below. For changes to the formal core, see [`docs/formal-core.md`](docs/formal-core.md) and the
+Lean tests in `tests/`.
 
 ## Where to look next
 
