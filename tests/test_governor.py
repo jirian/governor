@@ -9,7 +9,7 @@ from governor.cli import report
 from governor.concrete import (
     State, apply, enabled, holds, load_snapshot, shortest_violations, violated,
 )
-from governor.model import GovernorError, fragment_report, load
+from governor.model import GovernorError, fragment_report, load, self_conflicting_roles
 from governor.symbolic import check_all
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
@@ -837,3 +837,48 @@ def test_ccs2007_unreachability_proofs(tmp_path):
         snap = tmp_path / f"{policy}_{k}.json"
         snap.write_text(json.dumps(gen.query_snapshot(q)))
         assert not violated(prog, load_snapshot(prog, snap))
+
+
+def test_sap_import(tmp_path):
+    """SAP table exports: locked and expired users and expired assignments are left out,
+    patterns and ranges of transactions are expanded, composite roles inherit."""
+    from datetime import date
+    from governor.importers.sap import import_sap
+    fixtures = Path(__file__).parent / "fixtures" / "sap_export"
+    policy, snap = import_sap(fixtures, fixtures / "ruleset.json", date(2025, 6, 1))
+    assert snap == {"people": {"ALICE": {"roles": ["Z_AP_CLERK", "Z_AP_PAYMENTS"]},
+                               "BOB": {"roles": ["Z_AP_CLERK"]},
+                               "ERIN": {"roles": ["Z_PURCH_ALL"]}}}
+    assert "role Z_VENDOR_MAINT grants SAP.XK01, SAP.XK02" in policy
+    assert "role Z_PURCH_ALL inherits Z_PO_CREATE, Z_PO_RELEASE" in policy
+    prog = load(policy)
+    path = tmp_path / "snap.json"
+    path.write_text(json.dumps(snap))
+    assert {i.name for i in violated(prog, load_snapshot(prog, path))} == {"PTP_03", "PTP_04"}
+
+
+def test_entra_import(tmp_path):
+    """Entra ID: nested groups inherit, group app roles are role grants, user app roles
+    are direct grants, disabled accounts are left out."""
+    from governor.importers.entra import import_entra
+    policy, snap = import_entra(Path(__file__).parent / "fixtures" / "entra_export.json")
+    assert "role Treasury_Leads grants Payments.approve inherits Payments_Makers" in policy
+    assert set(snap["people"]) == {"ana", "ben", "ops"}
+    prog = load(policy + "\ninvariant FourEyes: no p. p has Payments.initiate and p has Payments.approve\n")
+    path = tmp_path / "snap.json"
+    path.write_text(json.dumps(snap))
+    st = load_snapshot(prog, path)
+    four = next(i for i in prog.invariants if i.name == "FourEyes")
+    breaking = {p for p in st.persons
+                if not holds(prog, State((p,), st.direct, st.member), four.formula, {})}
+    assert breaking == {"ana", "ops"}   # ana by a direct grant, ops through group nesting
+
+
+def test_generic_csv_import():
+    from governor.importers.generic import import_generic
+    policy, snap = import_generic(Path(__file__).parent / "fixtures" / "iga_export")
+    assert "role AP_Lead inherits AP_Clerk, AP_Payer" in policy
+    assert snap == {"people": {"ana": {"roles": ["AP_Clerk"]}, "ben": {"roles": ["AP_Lead"]}}}
+    prog = load(policy + "\ninvariant InvoicePay: no p. p has SAP.MIRO and p has SAP.F110\n")
+    assert ("AP_Lead", "InvoicePay") in set(self_conflicting_roles(prog))
+

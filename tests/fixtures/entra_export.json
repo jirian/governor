@@ -1,0 +1,26 @@
+{
+ "users": [
+  {"id": "u1", "userPrincipalName": "ana@bank.example", "accountEnabled": true},
+  {"id": "u2", "userPrincipalName": "ben@bank.example", "accountEnabled": true},
+  {"id": "u3", "userPrincipalName": "old@bank.example", "accountEnabled": false},
+  {"id": "u4", "userPrincipalName": "ops@bank.example", "accountEnabled": true}
+ ],
+ "groups": [
+  {"id": "g1", "displayName": "Payments Makers", "members": ["u1", "g3"]},
+  {"id": "g2", "displayName": "Payments Checkers", "members": ["u2", "u3"]},
+  {"id": "g3", "displayName": "Treasury Leads", "members": ["u4"]}
+ ],
+ "directoryRoles": [
+  {"id": "d1", "displayName": "User Administrator", "members": ["u4"]}
+ ],
+ "applications": [
+  {"displayName": "Payments", "appRoles": [{"id": "a1", "value": "initiate"},
+                                           {"id": "a2", "value": "approve"}]}
+ ],
+ "appRoleAssignments": [
+  {"principalId": "g1", "resourceDisplayName": "Payments", "appRoleId": "a1"},
+  {"principalId": "g2", "resourceDisplayName": "Payments", "appRoleId": "a2"},
+  {"principalId": "g3", "resourceDisplayName": "Payments", "appRoleId": "a2"},
+  {"principalId": "u1", "resourceDisplayName": "Payments", "appRoleId": "a2"}
+ ]
+}

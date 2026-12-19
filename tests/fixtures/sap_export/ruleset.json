@@ -1,0 +1,11 @@
+{"functions": [
+  {"code": "VINV", "tcodes": ["MIRO", "FB60", "MIR7"]},
+  {"code": "VPAY", "tcodes": ["F110", "F-53"]},
+  {"code": "VMNT", "tcodes": ["XK01", "XK02"]},
+  {"code": "PORD", "tcodes": ["ME21N"]},
+  {"code": "POAP", "tcodes": ["ME28", "ME29N"]}],
+ "risks": [
+  {"id": "PTP-03", "level": "High", "title": "Invoice Processing & AP Payments",
+   "functions": [{"code": "VINV"}, {"code": "VPAY"}]},
+  {"id": "PTP-04", "level": "High", "title": "Purchase Order Create & Approve",
+   "functions": [{"code": "PORD"}, {"code": "POAP"}]}]}

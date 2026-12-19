@@ -179,6 +179,39 @@ time, reporting-line ancestry has bounded depth, and transaction-specific approv
 model. The Lean checker has a smaller feature set than the Python CLI and relies on a trusted
 solver and front end, as detailed below.
 
+## Importing real access data
+
+Three importers turn exports from existing systems into a policy (services, roles,
+inheritance) and a snapshot (who holds what). Then `governor check policy.acc --snapshot
+snapshot.json` checks them against the invariants. The invariants come from a ruleset, or you
+append your own with `--invariants`.
+
+```
+governor import-sap tests/fixtures/sap_export --ruleset tests/fixtures/sap_export/ruleset.json \
+    --date 2025-06-01 --policy sap.acc --snapshot sap.json
+governor import-entra tests/fixtures/entra_export.json --invariants my_sod.acc \
+    --policy entra.acc --snapshot entra.json
+governor import-csv tests/fixtures/iga_export --invariants my_sod.acc --policy iga.acc --snapshot iga.json
+```
+
+- **SAP** (`import-sap`) reads CSV exports of USR02, AGR_USERS, AGR_1251 and AGR_AGRS.
+  - Locked and expired users, and assignments outside their validity dates, are left out.
+  - `S_TCODE` values are expanded, including `*` patterns and ranges.
+  - Composite roles inherit their children.
+  - A ruleset in the `scripts/sap_sod.py` format becomes one SoD invariant per risk.
+  - Only transactions are modelled.
+- **Entra ID** (`import-entra`) reads one JSON file of Microsoft Graph collections.
+  - Groups and activated directory roles become roles, and nested groups inherit.
+  - Each application becomes a service whose levels are its app roles. App roles assigned to
+    groups are role grants; those assigned to users are direct grants.
+  - Disabled accounts are left out.
+- **Generic CSV** (`import-csv`): roles and entitlements, role parents, assignments, direct
+  entitlements and inactive identities. This is the shape IGA tools such as SailPoint export.
+
+The fixtures under `tests/fixtures/` are synthetic. AWS IAM is not imported: deny statements,
+resource scoping and conditions do not reduce to roles and permissions without losing exactly
+what a check would need.
+
 ## Lean mechanization (`lean/`)
 
 `lean/Governor/Semantics.lean` is an executable deep embedding of the compiled core. It covers
@@ -485,15 +518,33 @@ admin rule grant_approve(actor, p) {
     and is *real* from the snapshot.
   - The same rules instantiated at the parent unit are *latent*: nobody holds that authority yet.
 
+## Status (2026-12-19)
+
+- **Python checker:** complete. All tests pass (`uv run pytest`: 141 passed, 9 skipped, about
+  14 minutes).
+- **Lean checker (`governor-check`):** covers the main matrix, `--all` (events and degraded
+  mode) and `--sanity`, with the whole `.acc` language parsed and elaborated in Lean.
+  - `preserved` verdicts are proved sound; `cti` and `sat` answers are certified against the
+    Lean semantics.
+  - It matches the Python checker on every example and case study.
+- **Importers:** SAP, Entra ID and generic CSV.
+- **Mohawk benchmark:** 20 of 33 tests answered by the Python harness
+  (`studies/mohawk_runs.log`). The rest (mixed/11, mixednocr/1–11) are not yet run. Through
+  `governor-check` the largest tests' inductive matrices take about 10 s.
+
 ## Not yet done
 
-- Compression for snapshots with reporting lines. One option is to group people by profile and
-  by their position in the hierarchy, up to the `is above` depth.
+- Compression for snapshots with reporting lines. A design was tried and set aside before its
+  validation finished. In it, reporting lines form a forest, and a person's type is their
+  profile plus the multiset of their reports' types, capped at the cutoff. Siblings of the same
+  type are swapped by a tree automorphism, so keeping a cutoff's worth of each is the same
+  argument as for profiles. The differential test (compressed vs full search on random forests)
+  was too slow as written, because bounded search over full forests is quadratic in people.
 - Admin rules that change the administrative rules themselves.
 - A non-EPR fallback: bounded or CHC-based checks for flagged constructs.
 - A proof of the compression cutoff. It is a standard argument for monadic logic with counting,
   but it is not yet written down.
-- Importers for Entra ID, AWS IAM, SailPoint and SAP GRC data.
+- An AWS IAM importer, which needs resource scoping and deny statements in the language.
 - The rest of the checker in Lean: the fragment report, snapshot search and `diff`, then
   symmetry reduction with a proof.
 

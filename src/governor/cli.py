@@ -391,8 +391,48 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("new")
     e = sub.add_parser("export", help="print the elaborated core program as JSON (for governor-check)")
     e.add_argument("file")
+    i = sub.add_parser("import-sap", help="policy and snapshot from SAP table exports (CSV)")
+    i.add_argument("directory", help="USR02.csv, AGR_USERS.csv, AGR_1251.csv, AGR_AGRS.csv")
+    i.add_argument("--ruleset", help="SoD ruleset (ruleset.json format of scripts/sap_sod.py)")
+    i.add_argument("--date", help="assignments valid on this date (YYYY-MM-DD; default today)")
+    i.add_argument("--policy", required=True, help="where to write the policy (.acc)")
+    i.add_argument("--snapshot", required=True, help="where to write the snapshot (.json)")
+    ic = sub.add_parser("import-csv", help="policy and snapshot from identity/role/entitlement CSVs")
+    ic.add_argument("directory", help="roles.csv, assignments.csv, and optionally role_parents.csv, "
+                                      "entitlements.csv, identities.csv")
+    ic.add_argument("--invariants", help="a policy file whose invariants and rules to append")
+    ic.add_argument("--policy", required=True, help="where to write the policy (.acc)")
+    ic.add_argument("--snapshot", required=True, help="where to write the snapshot (.json)")
+    en = sub.add_parser("import-entra", help="policy and snapshot from a Microsoft Entra ID export")
+    en.add_argument("export", help="JSON with users, groups, directoryRoles, applications, appRoleAssignments")
+    en.add_argument("--invariants", help="a policy file whose invariants and rules to append")
+    en.add_argument("--policy", required=True, help="where to write the policy (.acc)")
+    en.add_argument("--snapshot", required=True, help="where to write the snapshot (.json)")
     args = ap.parse_args(argv)
     try:
+        if args.cmd in ("import-entra", "import-csv"):
+            import json
+            from .importers.entra import import_entra
+            from .importers.generic import import_generic
+            policy, snap = (import_entra(args.export) if args.cmd == "import-entra"
+                            else import_generic(args.directory))
+            if args.invariants:
+                policy += "\n" + Path(args.invariants).read_text()
+            Path(args.policy).write_text(policy)
+            Path(args.snapshot).write_text(json.dumps(snap, indent=1) + "\n")
+            print(f"wrote {args.policy} and {args.snapshot} ({len(snap['people'])} people)")
+            return 0
+        if args.cmd == "import-sap":
+            import json
+            from datetime import date
+            from .importers.sap import import_sap
+            policy, snap = import_sap(args.directory, args.ruleset,
+                                      date.fromisoformat(args.date) if args.date else None)
+            Path(args.policy).write_text(policy)
+            Path(args.snapshot).write_text(json.dumps(snap, indent=1) + "\n")
+            print(f"wrote {args.policy} ({policy.count(chr(10) + 'role ')} roles) and "
+                  f"{args.snapshot} ({len(snap['people'])} people)")
+            return 0
         if args.cmd == "export":
             from .export import export
             print(export(load(Path(args.file).read_text())))

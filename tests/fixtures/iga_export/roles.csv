@@ -1,0 +1,5 @@
+role,entitlement
+AP Clerk,SAP.MIRO
+AP Payer,SAP.F110
+AP Payer,Bank.release
+AP Lead,
